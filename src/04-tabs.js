@@ -68,10 +68,13 @@ function statCard(value, label, color, attrs, total) {
 // vào khoá thì mở một mục ở log này, sang log khác lại thấy mục đó đang đóng.
 // Badge là thứ duy nhất nhìn thấy khi mục đang thu lại, nên nó phải trả lời được "trong này có gì".
 // tone 'act' = đang có bộ lọc bật, dùng màu accent giống chip bộ lọc.
-function secTitle(title, badge, tone) {
+// `tip`: câu giải thích của mục, nằm trong tooltip của tiêu đề. Tổng quan không còn câu hướng dẫn nào
+// giữa các mục — 12 mục, mỗi mục một câu, là bức tường chữ mà QC nhìn vào rồi bỏ.
+function secTitle(title, badge, tone, tip) {
   const chip = badge == null || badge === '' ? ''
     : '<i class="fll-secbdg' + (tone ? ' ' + tone : '') + '">' + escapeHtml(String(badge)) + '</i>';
-  return '<div class="fll-sec" data-sec="' + escapeHtml(title) + '">' + escapeHtml(title) + chip + '</div>';
+  return '<div class="fll-sec" data-sec="' + escapeHtml(title) + '"' +
+    (tip ? ' data-tip="' + escapeHtml(tip) + '"' : '') + '>' + escapeHtml(title) + chip + '</div>';
 }
 
 function renderWindowChips(includeAllChip) {
@@ -82,8 +85,7 @@ function renderWindowChips(includeAllChip) {
         '" data-act="setWindow" data-value="' + ms + '">' +
         (ms ? formatWindowPresetLabel(ms) : 'Toàn bộ') + '</button>')
       .join('') +
-    '</div><div class="fll-hint" style="margin-top:6px">Hoặc kéo thẳng trên minimap để chọn khoảng ' +
-    'bất kỳ.</div>';
+    '</div>';
 }
 
 /* ---------------------------------------------------------------- Tổng quan */
@@ -131,7 +133,7 @@ function envRankRow(left, right, tip, attrs, extraClass) {
 // Đúng một giá trị thì nó đã nằm ở bảng trên rồi, không lặp lại ở đây.
 function renderEnvValueList(field, fieldIndex) {
   if (field.values.length < 2) return '';
-  return '<div class="fll-hint" style="margin:10px 0 4px"' +
+  return '<div class="fll-subh"' +
     (field.tip ? ' data-tip="' + escapeHtml(field.tip) + '"' : '') + '>' + escapeHtml(field.label) +
     ' — <b>' + field.values.length + '</b> giá trị khác nhau, đổi giữa chừng</div>' +
     '<div class="fll-rank">' + field.values
@@ -178,17 +180,16 @@ function renderMiniAppSection(data) {
       emptyBecauseOfFilter(full.length, 'miniapp nào');
   }
   const changed = miniApps.filter(miniAppChangedBuild);
-  return secTitle('MiniApp', miniApps.length, changed.length ? 'warn' : '') +
-    '<div class="fll-hint" style="margin-bottom:8px">' +
+  // Chỉ nói mỗi con số ĐẾN TỪ ĐÂU. Bản đầu viết "hai cách đánh số khác nhau" — một câu tôi tự nghĩ ra,
+  // và phép đo sau đó bác bỏ: app duy nhất có cả hai trên log thật khai header 3449 còn bundle 3449/3494,
+  // tức cùng một dãy số.
+  return secTitle('MiniApp', miniApps.length, changed.length ? 'warn' : '',
+    'Số bên phải là version trong header request, hàng con là bản build lúc nạp bundle.') +
     (changed.length
-      ? '<b>' + changed.length + '</b> miniapp đổi bản build ngay trong log này: ' +
+      ? '<div class="fll-subh"><b>' + changed.length + '</b> miniapp đổi bản build ngay trong log này: ' +
         escapeHtml(changed.map((app) => app.appId.replace(/^vn\.[a-z0-9]+\./, '') + ' ' +
-          miniAppBuildPath(app)).join(' · '))
-      // Chỉ nói mỗi con số ĐẾN TỪ ĐÂU. Bản đầu viết "hai cách đánh số khác nhau" — một câu tôi tự
-      // nghĩ ra, và phép đo sau đó bác bỏ: app duy nhất có cả hai trên log thật khai header 3449 còn
-      // bundle 3449/3494, tức cùng một dãy số.
-      : 'Số bên phải là version trong header request, hàng con là bản build lúc nạp bundle.') +
-    '</div>' +
+          miniAppBuildPath(app)).join(' · ')) + '</div>'
+      : '') +
     '<div class="fll-rank">' + miniApps
       .map((app, appIndex) => envRankRow(app.appId, app.versions.map((item) => item.value).join(', '),
         app.appId + '\n' + app.versions.map((item) => 'version ' + item.value + ': ' + item.count + ' request')
@@ -199,6 +200,24 @@ function renderMiniAppSection(data) {
         app.bundles.map((bundle, bundleIndex) =>
           renderMiniAppBundleRow(app, appIndex, bundle, bundleIndex)).join(''))
       .join('') + '</div>';
+}
+
+// "high-end (v2: mid-end)" khi hai cách xếp hạng của DeviceProfileManager cho hai kết quả khác nhau —
+// trên log thật là vậy. Giống nhau thì chỉ ghi một lần.
+function envPerfLabel(env, perf) {
+  if (!perf) return '';
+  return env.performanceV2 && env.performanceV2 !== perf ? perf + ' (v2: ' + env.performanceV2 + ')' : perf;
+}
+
+function envStorageTip(env) {
+  if (!env.storageTotal) return '';
+  const pct = Math.round((env.storageFree / env.storageTotal) * 100);
+  const range = env.storageFreeMin !== env.storageFreeMax
+    ? ', dao động ' + envGb(env.storageFreeMin) + '–' + envGb(env.storageFreeMax) + ' GB qua ' +
+      env.deviceInfoLineCount + ' lần mở app'
+    : '';
+  return 'Bộ nhớ trống lần cuối thấy: ' + envGb(env.storageFree) + ' GB (' + pct + '%)' + range +
+    '. Đọc từ dòng DeviceInfo, đơn vị MB.';
 }
 
 // Mục này trả lời câu đầu tiên của bước TÁI HIỆN: máy gì, hệ điều hành nào, bản nào, miniapp version
@@ -229,7 +248,12 @@ function renderEnvironmentSection(data) {
       ? deviceName + (env.deviceModel ? ' (' + env.deviceModel + ')' : '')
       : (byKey.has('device-name') ? env.deviceModel : env.device),
       one('osLabel') || (byKey.has('osLabel') ? '' : env.deviceOs)].filter(Boolean).join(' · ')],
-    ['Đời máy', one('device_performance')],
+    // RAM và bộ nhớ đi chung hàng Đời máy chứ không thêm hàng: chúng cùng trả lời "máy này khoẻ cỡ nào".
+    // Bộ nhớ trống lấy lần cuối thấy; khoảng min–max nằm trong tooltip của hàng.
+    ['Đời máy', [envPerfLabel(env, one('device_performance')),
+      env.ram ? 'RAM ' + envGb(env.ram) + ' GB' : '',
+      env.storageTotal ? 'trống ' + envGb(env.storageFree) + '/' + envGb(env.storageTotal) + ' GB' : '',
+    ].filter(Boolean).join(' · '), envStorageTip(env)],
     ['Bản app', one('app_code')
       ? [env.appVersion, env.appBuild ? 'build ' + env.appBuild : '',
         env.flavor ? 'build ' + env.flavor : ''].filter(Boolean).join(' · ')
@@ -264,49 +288,124 @@ function renderEnvironmentSection(data) {
     : '';
   const sources = [env.headerLineCount ? env.headerLineCount + ' header' : '',
     env.bodyLineCount ? env.bodyLineCount + ' body' : ''].filter(Boolean).join(' và ');
-  return secTitle('Máy & môi trường', env.device || env.appVersion || '') +
-    (sources
-      ? '<div class="fll-hint" style="margin-bottom:8px">Đọc từ ' + sources +
-        ' của request HTTP — nguồn duy nhất còn sống trên log production.</div>'
+  const info = env.deviceInfoLineCount ? env.deviceInfoLineCount + ' dòng DeviceInfo' : '';
+  return secTitle('Máy & môi trường', env.device || env.appVersion || '', '',
+    sources || info
+      ? 'Đọc từ ' + [sources ? sources + ' của request HTTP' : '', info].filter(Boolean).join(' và ') + '.'
       : '') +
     '<div class="fll-rank">' + rows.map((row) => envRankRow(row[0], row[1], row[2] || row[1])).join('') +
     '</div>' +
     lists + mixed;
 }
 
-function renderFeedbackBanner() {
+const CHECK_MARK = { fail: '\u2717', unknown: '?', ok: '\u2713' };
+const CHECK_MAX_FAIL_LINES = 6;
+
+// Khối đầu tiên của Tổng quan: kết luận của các phép kiểm (02n) trên PHIÊN GỬI FEEDBACK, luôn tính trên
+// lensState.data — cùng luật với ticket, không đổi theo bộ lọc. Bằng chứng của mỗi dòng ✗ đi vào thanh
+// duyệt qua data-lines. ✗ trước, rồi ?, rồi mọi ✓ gộp thành MỘT dòng: ✓ là để loại trừ ("đăng nhập OK,
+// không crash" = đừng tìm ở đó), không phải để đọc từng dòng.
+function renderChecksBlock() {
+  const data = lensState.data;
+  const checks = data.checks || { session: null, results: [] };
+  const session = checks.session;
+  const context = data.feedback || {};
+  const scoped = getView() !== data;
+  let head = '';
+  if (session) {
+    const launches = data.sessions.filter((item) => !item.isOrphanTail);
+    // Người mới không biết "phiên" là gì, nên gọi thẳng tên: một lần mở app. Cả dòng là nút — rê chuột thì
+    // mũi tên chỉ lên chỗ lần mở app này bắt đầu trên minimap (data-aim, như chip phiên), bấm thì lọc vào
+    // nó và phóng minimap vào đúng khoảng ấy.
+    const label = session.isOrphanTail ? 'Đuôi lần chạy trước' : 'Lần mở app cuối';
+    const order = session.isOrphanTail ? 'không thấy điểm mở app trong file'
+      : 'lần ' + (launches.indexOf(session) + 1) + '/' + launches.length;
+    const span = session.endTs && session.startTs ? session.endTs - session.startTs : 0;
+    const tip = 'Một phiên = một lần mở app. Đây là lần mở app cuối cùng trong log, tức lúc user bấm gửi ' +
+      'feedback — mọi dòng ✗ ✓ bên dưới tính trên lần này và so với các lần trước. Bấm để lọc và phóng ' +
+      'minimap vào đúng lần này; rê chuột để thấy nó ở đâu trên minimap. Từ ' + formatStamp(session.startTs) +
+      ' đến ' + formatStamp(session.endTs) + '.';
+    head = '<div class="fll-verdict-h" data-act="focusSession" data-value="' + session.index +
+      '" data-aim="' + session.firstIndex + '" data-tip="' + escapeHtml(tip) + '">' +
+      '<span>' + label + '</span> — lúc user gửi feedback · <b>' + formatClock(session.startTs) +
+      ' → ' + formatClock(session.endTs) + '</b> · ' + formatDuration(span) + ' · ' + session.lineCount +
+      ' dòng · ' + order +
+      (context['Entry Point'] ? ' · gửi từ <b>' + escapeHtml(context['Entry Point']) + '</b>' : '') +
+      '<i class="fll-verdict-go">phóng vào &rsaquo;</i></div>';
+  }
+  const line = (result) => '<div class="fll-vl ' + result.status + '"' +
+    (result.lines.length
+      ? ' data-lines="' + result.lines.join(',') + '" data-label="' + escapeHtml(CHECK_LABELS[result.id] || result.id) + '"' : '') +
+    '><i>' + CHECK_MARK[result.status] + '</i><span>' + escapeHtml(result.text) +
+    // Bấm cả dòng = tới dòng log (bằng chứng). Link "mục ›" = mở mục nói kỹ hơn trên panel; nó nằm TRONG
+    // dòng nên closest('[data-act]') bắt nó trước data-lines của dòng.
+    (result.section
+      ? ' <a class="fll-vl-go" data-act="gotoSection" data-value="' + escapeHtml(result.section) +
+        '" data-tip="Mở mục trên panel nói kỹ hơn về điều này">mục &rsaquo;</a>'
+      : '') +
+    (result.detail ? '<div class="fll-vl-d">' + escapeHtml(result.detail) + '</div>' : '') + '</span>' +
+    (result.lines.length ? '<em>' + result.lines.length + ' dòng</em>' : '') + '</div>';
+  const fails = checks.results.filter((result) => result.status === 'fail');
+  const unknowns = checks.results.filter((result) => result.status === 'unknown');
+  const oks = checks.results.filter((result) => result.status === 'ok');
+  const shownFails = fails.slice(0, CHECK_MAX_FAIL_LINES);
+  let body = shownFails.map(line).join('') +
+    (fails.length > shownFails.length
+      ? '<div class="fll-vl more"><i></i><span>… và ' + (fails.length - shownFails.length) + ' điều nữa</span></div>'
+      : '') +
+    unknowns.map(line).join('') +
+    (oks.length
+      ? '<div class="fll-vl ok"><i>' + CHECK_MARK.ok + '</i><span>' +
+        escapeHtml(oks.map((result) => result.text).join(' · ')) + '</span></div>'
+      : '');
+  if (!body) body = '<div class="fll-vl more"><i></i><span>Không có phép kiểm nào áp dụng cho log này.</span></div>';
+  // Nhãn mục, cùng kiểu với "Chi tiết" phía dưới: khối này từng không có tên, người mới không biết đang
+  // nhìn cái gì. Nghĩa của ba ký hiệu nằm trong tooltip của nhãn.
+  const title = '<div class="fll-detail-h" style="margin-top:0" data-tip="Các phép kiểm tự động chạy trên ' +
+    'lần mở app cuối (lúc user gửi feedback) và so với các lần trước. ✗ = điều bất thường quan sát được, bấm ' +
+    'để tới dòng log làm bằng chứng · ? = log không trả lời được · ✓ = đã loại trừ. Không kết luận nguyên ' +
+    'nhân — chỉ nói cái log ghi lại.">Kết luận</div>';
+  return title + '<div class="fll-verdict">' + head + body +
+    (scoped ? '<div class="fll-verdict-scope">tính trên cả log, phiên cuối — không đổi theo bộ lọc</div>' : '') +
+    renderVerdictActions() + '</div>';
+}
+
+// Phần hành động của khối kết luận: màn / tính năng lúc gửi, chip cửa sổ thời gian, nút copy ticket. Từng
+// là một khối riêng (.fll-focus) nằm ngay dưới khối kết luận — hai khối nền giống nhau chồng lên nhau đọc
+// ra là thừa, nên nay nằm chung một khối.
+function renderVerdictActions() {
   const data = lensState.data;
   const context = data.feedback || {};
   const bits = [context.Feature, context.ScreenID, context.MiniApp].filter(Boolean);
   const device = [context['Device OS'], context['App Info'], context.Network].filter(Boolean).join(' · ');
 
   // Thiết bị/phiên bản chỉ để trong tooltip: dòng này bị cắt giữa chừng thì đọc càng khó hơn là không có.
-  return '<div class="fll-focus">' +
-    '<div class="fll-focus-t">User gửi lúc <b>' + formatClock(data.lastTs) + '</b>' +
-    (context['Entry Point'] ? ' từ <b>' + escapeHtml(context['Entry Point']) + '</b>' : '') + '</div>' +
+  return '<div class="fll-verdict-act">' +
     (bits.length ? '<div class="fll-focus-d" data-tip="' +
       escapeHtml(bits.join(' · ') + (device ? '\n' + device : '')) + '">' +
       escapeHtml(bits.join(' · ')) + '</div>' : '') +
-    '<div class="fll-focus-hint">Vấn đề thường nằm ở cuối log — thu hẹp lại:</div>' +
-    renderWindowChips(false) +
+    '<div data-tip="Vấn đề thường nằm ở cuối log. Hoặc kéo thẳng trên minimap để chọn khoảng bất kỳ.">' +
+    renderWindowChips(false) + '</div>' +
     '<div class="fll-row" style="margin-top:9px">' +
     '<button class="fll-btn pri" data-act="copySummary" data-tip="Khối markdown gọn để dán thẳng vào ' +
-    'ticket — liệt kê sự kiện có giờ, không kết luận nguyên nhân.">Copy tóm tắt cho ticket</button>' +
-    '</div>' +
-    (context.Feature ? '<button class="fll-btn" style="margin-top:9px" data-act="filterFeature" data-value="' +
+    'ticket — liệt kê điều quan sát được kèm giờ, không kết luận nguyên nhân.">Copy tóm tắt cho ticket</button>' +
+    (context.Feature ? '<button class="fll-btn" data-act="filterFeature" data-value="' +
       escapeHtml(context.Feature) + '">Chỉ dòng có "' + escapeHtml(context.Feature) + '"</button>' : '') +
-    '</div>';
+    '</div></div>';
 }
 
 function renderSummaryTab() {
   const data = getView();
   const full = lensState.data;
   const isScoped = data !== full;
-  const errorGroups = data.groups.filter((group) => group.level === 'ERROR' && !isGroupMuted(group));
+  // Xếp theo độ hiếm (02n), không theo số lần: nhóm có ở mọi phiên là nền của log, tụt xuống.
+  const errorGroups = rankGroupsByRarity(data.groups, full)
+    .filter((group) => group.level === 'ERROR' && !isGroupMuted(group));
 
   // Không lặp lại "đang lọc N dòng" ở đây: thanh bộ lọc ngay phía trên đã nói rồi,
   // và mỗi thẻ thống kê đều tự hiện dạng scope/tổng.
-  let html = renderFeedbackBanner() +
+  let html = renderChecksBlock() +
+    '<div class="fll-detail-h">Chi tiết</div>' +
     '<div class="fll-stats">' +
     statCard(data.scopedEntries.length, 'dòng log', '', 'data-act="noop"',
       isScoped ? full.entries.length : null) +
@@ -333,15 +432,9 @@ function renderSummaryTab() {
       isScoped ? full.badHttpCalls.length : null) +
     '</div>';
 
-  // Băng này phải đứng TRÊN mọi con số, vì nếu log bị nối đôi thì mọi con số bên dưới đều gấp đôi.
+  // Băng này vẫn đứng TRÊN mọi con số dù khối kết luận đã có dòng ✗ "log bị nối đôi": băng mang nút
+  // "bỏ khối lặp", dòng ✗ thì không. Ghi chú "timestamp lùi" thì đã thành dòng ? ở khối kết luận.
   html += renderDuplicateBanner(full);
-
-  if (full.outOfOrder > 0) {
-    html += '<div class="fll-note" data-tip="Logger flush theo lô (' + full.batchCount +
-      ' mốc END OF BATCH). Minimap, khoảng lặng và tab Timeline đều đã sắp lại theo timestamp thật.">' +
-      '<span>&#9888;</span><div><b>' + full.outOfOrder + ' dòng có timestamp lùi về trước</b> — ' +
-      'thứ tự dòng không phải thứ tự thời gian.</div></div>';
-  }
 
   html += secTitle('Tỷ lệ mức độ', data.levels.ERROR + ' lỗi', data.levels.ERROR ? 'err' : '');
   const levelTotal = Math.max(1, LEVEL_ORDER.reduce((sum, level) => sum + data.levels[level], 0));
@@ -365,9 +458,8 @@ function renderSummaryTab() {
   // Popup/bottom sheet đắt giá nhất nên nằm ngay tab đầu, không phải giấu sau vài lần bấm:
   // chúng đều ghi ở mức INFO nên phần "Lỗi nổi bật" ngay trên không bao giờ nhắc tới.
   if (data.journey.saw.length) {
-    html += secTitle('User đã nhìn thấy gì', data.journey.saw.length, 'warn') +
-      '<div class="fll-hint" style="margin-bottom:8px">Popup và bottom sheet thật sự hiện lên màn hình. ' +
-      'Tất cả đều ghi ở mức <b>INFO</b> nên tab Vấn đề không đếm chúng.</div>' +
+    html += secTitle('User đã nhìn thấy gì', data.journey.saw.length, 'warn',
+      'Popup và bottom sheet thật sự hiện lên màn hình. Tất cả đều ghi ở mức INFO nên tab Vấn đề không đếm chúng.') +
       data.journey.saw.map(renderSawCard).join('');
   }
   if (data.journey.taps.length) {
@@ -385,9 +477,9 @@ function renderSummaryTab() {
   html += secTitle('Module nói nhiều nhất', data.modules.length) +
     renderRankList(data.modules, 'data-module');
   if (data.events.length) {
-    html += secTitle('Tracker event', data.events.length) + renderRankList(data.events, 'data-event') +
-      '<div class="fll-hint" style="margin-top:6px">Tên event thô, kể cả loại chưa dựng thành thao tác ' +
-      'được — bấm để lọc thẳng ra những dòng đó.</div>';
+    html += secTitle('Tracker event', data.events.length, '',
+      'Tên event thô, kể cả loại chưa dựng thành thao tác được — bấm để lọc thẳng ra những dòng đó.') +
+      renderRankList(data.events, 'data-event');
   }
   return html;
 }
@@ -402,8 +494,13 @@ function renderGroupCard(group, groupIndex) {
     '<div class="fll-grp-top">' +
     '<span class="fll-cnt">' + group.indices.length + '&times;</span>' +
     (group.module ? '<span class="fll-mod">' + escapeHtml(group.module) + '</span>' : '') +
-    '<span class="fll-when">' + formatClock(group.firstTs) +
-    (group.indices.length > 1 ? ' &rarr; ' + formatClock(group.lastTs) : '') + '</span>' +
+    whenSpan(group.firstTs, group.indices.length > 1 ? group.lastTs : 0) +
+    // Nhãn mờ nói vì sao nhóm này không được nêu bật: có ở mọi phiên tức là nền của log, không phải thứ
+    // mới xảy ra. Không xoá nhóm — chỉ hạ và nói ra.
+    (group.sessionTotal > 1 && group.sessionHits === group.sessionTotal
+      ? '<span class="fll-when" data-tip="Có mặt ở mọi phiên — là nền của log này, không phải thứ mới xảy ra.">' +
+        'có ở ' + group.sessionHits + '/' + group.sessionTotal + ' phiên</span>'
+      : '') +
     '<button class="fll-ico fll-mute" data-act="mute" data-value="' + groupIndex + '" data-tip="' +
     (muted ? 'Bật lại nhóm này' : 'Tắt tiếng chữ ký này, nhớ cho các feedback sau') + '">' +
     (muted ? '&#128266;' : '&#128263;') + '</button></div>' +
@@ -415,7 +512,7 @@ function renderGroupCard(group, groupIndex) {
 function renderIssueList() {
   const view = getView();
   const query = tabUiState.issueQuery.toLowerCase();
-  const groups = view.groups.filter((group) => {
+  const groups = rankGroupsByRarity(view.groups, lensState.data).filter((group) => {
     // Nhiễu đo lường có khối riêng bên dưới, không trộn vào đây.
     if (group.noiseLabel) return false;
     if (isGroupMuted(group) && !lensState.isShowingMuted) return false;
@@ -611,8 +708,7 @@ function renderMiniAppErrorCard(row, rowIndex) {
     '<div class="fll-grp-top">' +
     '<span class="fll-cnt">' + row.count + '&times;</span>' +
     (row.code ? '<span class="fll-mod">code ' + escapeHtml(row.code) + '</span>' : '') +
-    '<span class="fll-when">' + formatClock(row.firstTs) +
-    (row.count > 1 ? ' &rarr; ' + formatClock(row.lastTs) : '') + '</span></div>' +
+    whenSpan(row.firstTs, row.count > 1 ? row.lastTs : 0) + '</div>' +
     '<div class="fll-msg">' + escapeHtml(row.message) +
     '<br><span style="opacity:.6">' + escapeHtml([row.appId].concat(meta).filter(Boolean).join(' · ')) +
     '</span></div></div>';
@@ -631,8 +727,7 @@ function renderTraceFailCard(row, rowIndex) {
     '<div class="fll-grp-top">' +
     '<span class="fll-cnt">' + row.count + '&times;</span>' +
     (row.codes.length ? '<span class="fll-mod">code ' + escapeHtml(row.codes.join('/')) + '</span>' : '') +
-    '<span class="fll-when">' + formatClock(row.firstTs) +
-    (row.count > 1 ? ' &rarr; ' + formatClock(row.lastTs) : '') + '</span></div>' +
+    whenSpan(row.firstTs, row.count > 1 ? row.lastTs : 0) + '</div>' +
     '<div class="fll-msg">' + escapeHtml(row.key) +
     (meta.length ? '<br><span style="opacity:.6">' + meta.join(' · ') + '</span>' : '') +
     '</div></div>';
@@ -662,8 +757,15 @@ function renderHttpCall(call, data) {
   let statusClass = 'fll-st';
   let statusText = call.status ? String(call.status) : '?';
   if (call.resIndex === null) {
-    statusClass += ' wait';
+    // Log không ghi response thành công (xem computeHttpStats) thì "no res" không nói lên gì — hiện mờ,
+    // không phải màu chờ: trên log production autoId=5963565 cả 84 call như vậy đều có thể đã thành công.
+    statusClass += lensState.data && lensState.data.httpStats && !lensState.data.httpStats.noResMeaningful
+      ? ' dim' : ' wait';
     statusText = 'no res';
+  } else if (call.error) {
+    // Response lỗi của ktor không có status: "timeout" đọc được ngay, "?" thì không.
+    statusClass += ' bad';
+    statusText = /timeout/i.test(call.error) ? 'timeout' : 'error';
   } else if ((call.status && call.status >= 400) || (call.errorCode != null && call.errorCode !== 0)) {
     statusClass += ' bad';
     if (call.errorCode != null && call.errorCode !== 0) statusText = 'e' + call.errorCode;
@@ -746,10 +848,9 @@ function renderScreenLoadSection(view) {
   const rows = view.journey.screenLoads;
   if (!rows.length) return '';
   const peak = rows[0].worstMs;
-  return secTitle('Màn tải lâu nhất', rows.length) +
-    '<div class="fll-hint" style="margin-bottom:8px">Số <b>có sẵn trong log</b> — trường ' +
-    '<code>duration</code> của <code>auto_screen_displayed</code> (lúc <code>state=load</code>) và ' +
-    '<code>auto_load_progress_tracked</code>. Hiện lần chậm nhất; ngoặc là số lần đo và trung bình.</div>' +
+  return secTitle('Màn tải lâu nhất', rows.length, '',
+    'Số CÓ SẴN trong log — trường duration của auto_screen_displayed (lúc state=load) và ' +
+    'auto_load_progress_tracked. Hiện lần chậm nhất; ngoặc là số lần đo và trung bình.') +
     '<div class="fll-rank">' + rows
       .map((row) => {
         const color = row.worstMs >= 3000 ? LEVEL_COLOR.ERROR
@@ -770,11 +871,9 @@ function renderSlowSections() {
   const view = getView();
   const rows = view.durations;
   const header = renderScreenLoadSection(view) + renderScreenDwellSection(view) +
-    secTitle('Mọi con số thời lượng', rows.length) +
-    '<div class="fll-hint" style="margin-bottom:10px">Mọi con số thời lượng rút được từ log ' +
-    '(<code>duration=</code>, <code>in Nms</code>, <code>duration KMM</code>, <code>totalWaited</code>), ' +
-    'xếp giảm dần. Giá trị trên ' + MAX_PLAUSIBLE_DURATION_MS / 1000 + 's bị bỏ vì log có chỗ ghi nhầm ' +
-    'epoch vào <code>duration=</code>.</div>';
+    secTitle('Mọi con số thời lượng', rows.length, '',
+      'Mọi con số thời lượng rút được từ log (duration=, in Nms, duration KMM, totalWaited), xếp giảm dần. ' +
+      'Giá trị trên ' + MAX_PLAUSIBLE_DURATION_MS / 1000 + 's bị bỏ vì log có chỗ ghi nhầm epoch vào duration=.');
   if (!rows.length) return header + '<div class="fll-empty">Không tìm thấy trường thời lượng nào.</div>';
 
   const peak = rows[0].ms;
@@ -795,12 +894,20 @@ function renderSlowSections() {
 // Ba mảnh dưới đây không còn tab riêng: chúng nằm trong tab đã có đúng chủ đề của chúng —
 // "user thấy gì" + "chạm nhiều nhất" ở Tổng quan, "call BE fail" ở Vấn đề, "ở lâu trên màn" ở phần Chậm.
 // Bản thân dòng thời gian thì trộn thẳng vào tab Diễn biến.
+// Mốc giờ của một hàng: chữ hiện theo formatClock (ngày chỉ khi log nhiều ngày), tooltip luôn là mốc đầy
+// đủ ngày-tháng-năm-giờ-phút-giây. Bốn kiểu hàng (nhóm chữ ký, lỗi miniapp, Grafana, popup) từng tự ghép
+// chuỗi này riêng — một luật, một chỗ.
+function whenSpan(firstTs, lastTs) {
+  const tip = formatStamp(firstTs) + (lastTs ? ' → ' + formatStamp(lastTs) : '');
+  return '<span class="fll-when" data-tip="' + tip + '">' + formatClock(firstTs) +
+    (lastTs ? ' &rarr; ' + formatClock(lastTs) : '') + '</span>';
+}
+
 function renderSawCard(row, rowIndex) {
   return '<div class="fll-grp err" data-saw="' + rowIndex + '">' +
     '<div class="fll-grp-top">' +
     '<span class="fll-cnt">' + row.count + '&times;</span>' +
-    '<span class="fll-when">' + formatClock(row.firstTs) +
-    (row.count > 1 ? ' &rarr; ' + formatClock(row.lastTs) : '') + '</span></div>' +
+    whenSpan(row.firstTs, row.count > 1 ? row.lastTs : 0) + '</div>' +
     '<div class="fll-msg">' + escapeHtml(row.key) +
     (row.detail ? '<br><span style="opacity:.6">' + escapeHtml(row.detail) + '</span>' : '') +
     '</div></div>';
@@ -817,11 +924,10 @@ function renderScreenDwellSection(view) {
   const screens = view.journey.screens.filter((row) => row.ms > 0);
   if (!screens.length) return '';
   const peak = Math.max(1, screens[0].ms);
-  return secTitle('Ở lâu nhất trên màn', screens.length) +
-    '<div class="fll-hint" style="margin-bottom:8px"><b>Tổng</b> thời gian ở trên màn đó, cộng qua các ' +
-    'lần vào. Số <b>tính ra</b> từ khoảng cách tới bước màn hình kế tiếp chứ không có sẵn trong log — ' +
-    'nên khoảng cách vắt qua hai phiên app, hoặc dài quá ' + MAX_PLAUSIBLE_DURATION_MS / 60000 +
-    ' phút (app nằm dưới nền chứ không phải người dùng ngồi nhìn), đều bị bỏ.</div>' +
+  return secTitle('Ở lâu nhất trên màn', screens.length, '',
+    'TỔNG thời gian ở trên màn đó, cộng qua các lần vào. Số TÍNH RA từ khoảng cách tới bước màn hình kế ' +
+    'tiếp chứ không có sẵn trong log — nên khoảng cách vắt qua hai phiên app, hoặc dài quá ' +
+    MAX_PLAUSIBLE_DURATION_MS / 60000 + ' phút (app nằm dưới nền chứ không phải người dùng ngồi nhìn), đều bị bỏ.') +
     '<div class="fll-rank">' + screens
       .map((row) => '<div class="fll-rk" data-jscreen="' + escapeHtml(row.key) + '" data-tip="' +
         row.count + ' lần vào, lần lâu nhất ' + formatDuration(row.maxMs) + '">' +
@@ -844,7 +950,7 @@ function renderModuleChips() {
   const modules = Array.from(tally, (pair) => ({ key: pair[0], count: pair[1] }))
     .filter((row) => !query || row.key.toLowerCase().indexOf(query) >= 0)
     .sort((a, b) => b.count - a.count);
-  if (!modules.length) return '<div class="fll-hint">Không có module nào khớp.</div>';
+  if (!modules.length) return '<div class="fll-empty">Không có module nào khớp.</div>';
   return modules
     .map((row) => '<button class="fll-chip' + (lensState.filter.modules.has(row.key) ? ' on' : '') +
       '" data-act="tglModule" data-value="' + escapeHtml(row.key) + '">' + escapeHtml(row.key) +
@@ -1187,8 +1293,19 @@ function renderTimelineList() {
     : '';
 
   const shown = events.slice(0, tabUiState.tlLimit);
+  // Log nhiều ngày: chèn một hàng đầu ngày mỗi khi mốc kế tiếp sang ngày khác, để 80 mốc một lô không
+  // trôi qua đêm mà không ai thấy. Mốc không có giờ (ts = 0) đứng đầu danh sách và không mở ngày nào.
+  const multiDay = !!(lensState.data && lensState.data.multiDay);
+  let lastDay = -1;
+  const dayHeader = (event) => {
+    if (!multiDay || !event.ts) return '';
+    const day = dayKeyOf(event.ts);
+    if (day === lastDay) return '';
+    lastDay = day;
+    return '<div class="fll-tl-day">' + formatDayLabel(event.ts) + '</div>';
+  };
   return found + '<div class="fll-tl">' + shown
-    .map((event) => '<div class="fll-ev ' + event.kind + '"' +
+    .map((event) => dayHeader(event) + '<div class="fll-ev ' + event.kind + '"' +
       (event.lines
         ? ' data-lines="' + event.lines.join(',') + '" data-label="' + escapeHtml(event.linesLabel) + '"'
         : ' data-jump="' + event.index + '"') + '>' +
@@ -1196,7 +1313,8 @@ function renderTimelineList() {
       (event.count > 1 ? '<span class="fll-jn">' + event.count + '&times;</span>' : '') +
       escapeHtml(event.title) +
       (event.ms >= 1000 ? '<span class="fll-jms">' + formatDuration(event.ms) + '</span>' : '') +
-      '<em>' + formatClock(event.ts) +
+      '<em data-tip="' + formatStamp(event.ts) + (event.tsEnd ? ' → ' + formatStamp(event.tsEnd) : '') +
+      '">' + formatClock(event.ts) +
       (event.tsEnd ? ' &rarr; ' + formatClock(event.tsEnd) : '') + '</em></div>' +
       (event.detail ? '<div class="fll-ev-d">' + escapeHtml(event.detail) + '</div>' : '') +
       '</div>')

@@ -161,7 +161,7 @@ function buildView() {
     return;
   }
   const subset = lensState.lastFilterResult.visible.map((index) => data.entries[index]);
-  const stats = deriveStats(subset, data.gaps);
+  const stats = deriveStats(subset, data.gaps, data.httpStats);
   const range = getVisibleTimeRange();
   // Khoảng lặng là thuộc tính của đường thời gian, không phải của tập dòng: chỉ cắt theo cửa sổ thời gian.
   stats.gaps = data.gaps.filter((gap) => gap.before.ts >= range.from && gap.before.ts <= range.to);

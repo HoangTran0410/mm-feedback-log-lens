@@ -62,6 +62,19 @@ const RE_ENV_DEVICE = /^(.*?)\s+iOS\/([\d.]+)$/;
 const RE_ENV_ANDROID = /\bAndroid\s+([\d.]+)/;
 const RE_ENV_ANDROID_MODEL = /;\s*([^;()]{2,40}?)\s+Build\//;
 const RE_ENV_PERF = /device_performance[=:"\s]+([a-z-]{3,20})/;
+// Mỗi lần mở app ghi đúng MỘT dòng này, đơn vị MB. Đo trên log production 8848 dòng (autoId=5963565):
+// 11 dòng = 11 lần mở app, RAM và tổng bộ nhớ giống nhau cả 11 lần, bộ nhớ trống thì đổi.
+//   [Module: DeviceInfo] Performance info: high-end || ram: 7573 || freeStorage: 137564 || totalStorage: 230147
+const RE_ENV_DEVICE_INFO = /Performance info:\s*([a-z-]{3,20})\s*\|\|\s*ram:\s*(\d+)\s*\|\|\s*freeStorage:\s*(\d+)\s*\|\|\s*totalStorage:\s*(\d+)/;
+// DeviceProfileManager xếp hạng máy theo hai cách, và trên log thật hai cách cho hai kết quả khác nhau:
+//   DeviceProfileManager >> devicePerformance v2 >> devicePerformance: high-end >> devicePerformanceV2: mid-end
+const RE_ENV_PERF_V2 = /devicePerformanceV2:\s*([a-z-]{3,20})/;
+// URL DynamicConfig ghi ngay lúc mở app (dòng ~60 trên log thật), sớm hơn request HTTP đầu tiên vài trăm
+// dòng — log bị cắt sớm vẫn còn nguồn này. osVersion ở đây là API LEVEL (36 = Android 16), không phải
+// tên phiên bản.
+//   @@DynamicConfig :: Attempting to fetch https://…?appVersionCode=51500&os=android&osVersion=36&devicePerformance=high-end
+const RE_ENV_DYNCFG = /appVersionCode=(\d+)&os=([a-z]+)&osVersion=(\d+)&devicePerformance=([a-z-]+)/;
+const ANDROID_API_LEVELS = { 28: '9', 29: '10', 30: '11', 31: '12', 32: '12', 33: '13', 34: '14', 35: '15', 36: '16' };
 const RE_ENV_OS = /device_os[=:"\s]+([A-Za-z0-9._ ]{2,30})/;
 // Ký tự đóng phải gồm cả "}": trên log thật lang nằm giữa map nên sau nó là dấu phẩy, nhưng khi nó là
 // trường CUỐI của map thì sau nó là dấu đóng ngoặc.
@@ -74,16 +87,30 @@ const RE_ENV_NONPROD_HOST = /(^|[.\-/])(uat|dev|staging|test|sandbox)([.\-:/]|$)
 // nhầm. Đã dính đúng lỗi đó khi test trên trang admin thật.
 const RE_ENV_NONPROD_BUILD = /^(uat|staging|dev|test|sandbox|alpha|beta|debug)$/i;
 
-function envFirst(entries, re, group) {
+// Dòng ĐẦU TIÊN khớp regex. `needle` là chuỗi sàng bằng indexOf trước khi chạy regex — quét cả vạn dòng
+// bằng regex cho một trường dự phòng là đúng cái bẫy đã đo ở chữ ký lỗi.
+function envFirstMatch(entries, re, needle) {
   for (let i = 0; i < entries.length; i += 1) {
     const raw = entries[i].raw;
-    if (!raw) continue;
+    if (!raw || (needle && raw.indexOf(needle) < 0)) continue;
     const hit = re.exec(raw);
-    // group == null chứ không phải "group || 1": gọi với group = 0 (lấy cả chuỗi khớp) thì 0 là falsy,
-    // "0 || 1" ra 1 và hàm trả về nhóm thứ nhất. Đã dính đúng bẫy này.
-    if (hit) return hit[group == null ? 1 : group];
+    if (hit) return hit;
   }
-  return '';
+  return null;
+}
+
+function envFirst(entries, re, group, needle) {
+  const hit = envFirstMatch(entries, re, needle);
+  // group == null chứ không phải "group || 1": gọi với group = 0 (lấy cả chuỗi khớp) thì 0 là falsy,
+  // "0 || 1" ra 1 và hàm trả về nhóm thứ nhất. Đã dính đúng bẫy này.
+  return hit ? hit[group == null ? 1 : group] : '';
+}
+
+// MB → GB cho người đọc: dưới 10 GB giữ một chữ số thập phân (7573 MB là "7.4", không làm tròn thành
+// "8" vì đó là số đo thật), từ 10 GB thì số nguyên.
+function envGb(mb) {
+  const gb = mb / 1024;
+  return gb < 10 ? gb.toFixed(1) : String(Math.round(gb));
 }
 
 // Tên máy + phiên bản iOS nằm chung trong ngoặc: "iPhone 8 Plus iOS/16.7.16".
@@ -156,12 +183,37 @@ function envBump(tally, key, value, index) {
 function collectEnvHeaders(entries) {
   const tally = new Map();
   const bodyTally = new Map();
+  // Nguồn thứ ba: dòng DeviceInfo. Tally riêng, cùng luật với body — chỉ điền vào chỗ header còn trống,
+  // không cộng dồn: đời máy có ở cả header (99 dòng) lẫn DeviceInfo (11 dòng) trên cùng một log.
+  const infoTally = new Map();
   const miniApps = new Map();
+  const storage = { free: 0, freeMin: 0, freeMax: 0, total: 0, ram: 0 };
   let lineCount = 0;
   let bodyLineCount = 0;
+  let infoLineCount = 0;
   entries.forEach((entry) => {
     const raw = entry.raw;
     if (!raw) return;
+    if (raw.indexOf('Performance info:') >= 0) {
+      const hit = RE_ENV_DEVICE_INFO.exec(raw);
+      if (hit) {
+        infoLineCount += 1;
+        const ram = Number(hit[2]);
+        const free = Number(hit[3]);
+        const total = Number(hit[4]);
+        envBump(infoTally, 'device_performance', hit[1], entry.domIndex);
+        // Giá trị đã đổi sang GB ngay ở đây: danh sách "N giá trị khác nhau" in thẳng chuỗi này.
+        envBump(infoTally, 'ram', envGb(ram) + ' GB', entry.domIndex);
+        envBump(infoTally, 'storageTotal', envGb(total) + ' GB', entry.domIndex);
+        storage.ram = storage.ram || ram;
+        storage.total = storage.total || total;
+        // Bộ nhớ trống: lấy lần CUỐI thấy (gần lúc gửi feedback nhất), nhớ thêm khoảng min–max.
+        storage.free = free;
+        storage.freeMin = storage.freeMin ? Math.min(storage.freeMin, free) : free;
+        storage.freeMax = Math.max(storage.freeMax, free);
+      }
+      return;
+    }
     if (raw.indexOf('--header:') >= 0) {
       const map = parseEnvMap(raw, '--header:', envHeaderKey);
       if (map) {
@@ -193,7 +245,7 @@ function collectEnvHeaders(entries) {
       }
     }
   });
-  return { tally, bodyTally, miniApps, lineCount, bodyLineCount };
+  return { tally, bodyTally, infoTally, miniApps, lineCount, bodyLineCount, infoLineCount, storage };
 }
 
 // Mọi giá trị của một khoá, nhiều lần nhất đứng trước. Trả về danh sách chứ không trả về một giá trị:
@@ -212,7 +264,25 @@ function envValues(tally, key) {
 // body "android").
 function envPick(headers, key) {
   const fromHeader = envValues(headers.tally, key);
-  return fromHeader.length ? fromHeader : envValues(headers.bodyTally, key);
+  if (fromHeader.length) return fromHeader;
+  const fromBody = envValues(headers.bodyTally, key);
+  return fromBody.length ? fromBody : envValues(headers.infoTally, key);
+}
+
+// Tên máy trùng mã model trong User-Agent thì là CÙNG một cái máy, gộp vào tên kia. Gặp thật: body của
+// bản 5.13.1 ghi deviceName="CPH2631" còn 5.15.0 ghi "Oppo A60", cùng User-Agent CPH2631 — panel báo
+// "Tên máy: 2 giá trị, đổi giữa chừng", tức nói log bị trộn từ hai máy. Toàn bộ giá trị đều là mã model
+// thì để nguyên: lúc đó mã model chính là cái tên duy nhất có.
+function foldDeviceNames(values, uaModel) {
+  if (!uaModel || values.length < 2) return values;
+  const model = uaModel.toLowerCase();
+  const named = values.filter((item) => item.value.toLowerCase() !== model);
+  if (!named.length || named.length === values.length) return values;
+  const merged = values.filter((item) => item.value.toLowerCase() === model)
+    .reduce((acc, item) => ({ value: acc.value, count: acc.count + item.count,
+      indices: acc.indices.concat(item.indices) }), named[0]);
+  merged.indices = merged.indices.slice().sort((a, b) => a - b);
+  return [merged].concat(named.slice(1)).sort((a, b) => b.count - a.count);
 }
 
 function envTop(headers, key) {
@@ -265,6 +335,11 @@ const ENV_WATCHED_FIELDS = [
     tip: 'Hệ điều hành lên đời giữa log. Lỗi chỉ xuất hiện ở một bên là một manh mối.' },
   { key: 'device_performance', label: 'Đời máy', scan: RE_ENV_PERF,
     tip: 'Đời máy đổi thì không còn là một máy nữa — cùng loại với việc đổi deviceid.' },
+  { key: 'ram', label: 'RAM',
+    tip: 'RAM đổi thì không còn là một máy nữa — cùng loại với việc đổi deviceid.' },
+  { key: 'storageTotal', label: 'Tổng bộ nhớ',
+    tip: 'Tổng bộ nhớ đổi thì không còn là một máy nữa — cùng loại với việc đổi deviceid. Bộ nhớ TRỐNG ' +
+      'thì không theo dõi: nó đổi giữa chừng là chuyện bình thường.' },
   { key: 'app_code', label: 'Bản app',
     tip: 'Người dùng nâng cấp app giữa log — mọi con số phía trên đang trộn hai bản.' },
   { key: 'lang', label: 'Ngôn ngữ', alt: ['M-Lang'], scan: RE_ENV_LANG,
@@ -300,17 +375,24 @@ function buildEnvironment(entries, httpCalls) {
 
   const flavor = parsed ? parsed[1] : '';
   const deviceOs = envTop(headers, 'device_os') || envFirst(entries, RE_ENV_OS);
+  // URL DynamicConfig: đường dự phòng cho hệ điều hành / đời máy / bản build khi log không có request nào.
+  const dyn = envFirstMatch(entries, RE_ENV_DYNCFG, 'devicePerformance=');
+  const dynOsLabel = !dyn ? ''
+    : dyn[2] === 'android'
+      ? 'Android ' + (ANDROID_API_LEVELS[dyn[3]] ? ANDROID_API_LEVELS[dyn[3]] + ' ' : '') + '(API ' + dyn[3] + ')'
+      : dyn[2] === 'ios' ? 'iOS' : '';
   // Nhãn hệ điều hành do đây dựng, không để renderer tự ghép chữ "iOS": ghép cứng ở đó thì log Android
   // hiện ra "iOS 9". Không đoán được phiên bản thì chỉ ghi tên hệ điều hành.
   const osLabels = envOsLabels(envPick(headers, 'User-Agent'));
-  const osLabel = osLabelFromUa(ua) || (osLabels.length ? osLabels[0].value : '');
+  const osLabel = osLabelFromUa(ua) || (osLabels.length ? osLabels[0].value : '') || dynOsLabel;
 
   // Hai cái tên của cùng một cái máy: tên người đọc được ("Redmi Note 11") và mã máy trong
   // User-Agent ("2201117TG"). Giữ cả hai — tên để người đọc nhận ra, mã để tra cứu và để so với
   // những log khác. Chỉ giữ mã riêng khi tên CHƯA CHỨA nó: có log ghi device-name là "Oppo CPH2083"
   // còn User-Agent ghi "CPH2083", hiện cả hai thì ra "Oppo CPH2083 (CPH2083)".
   const uaModel = iosDevice.device || (androidModel ? androidModel[1] : '');
-  const namedDevice = envTop(headers, 'device-name');
+  const deviceNames = foldDeviceNames(envPick(headers, 'device-name'), uaModel);
+  const namedDevice = deviceNames.length ? deviceNames[0].value : '';
   const modelIsNew = !!uaModel && namedDevice.toLowerCase().indexOf(uaModel.toLowerCase()) < 0;
   const appVersions = envPick(headers, 'app_code');
 
@@ -341,6 +423,7 @@ function buildEnvironment(entries, httpCalls) {
   // không có header thì `lang` còn đọc được từ chữ trong dòng log, `env` còn có `app_type`.
   const watchedValues = (field) => {
     if (field.key === 'osLabel') return osLabels;
+    if (field.key === 'device-name') return deviceNames;
     let values = envPick(headers, field.key);
     (field.alt || []).forEach((key) => {
       if (!values.length) values = envPick(headers, key);
@@ -364,11 +447,12 @@ function buildEnvironment(entries, httpCalls) {
     // Rỗng hết thì tab không vẽ mục này — log production cắt giữa chừng có thể không có request nào.
     // watched.length cũng tính: log không có request HTTP nào vẫn có thể khai máy trong chữ của chính
     // dòng log (DeviceProfileManager), và mấy đường quét dự phòng sinh ra là để đọc đúng ca đó.
-    available: !!(parsed || hosts.size || headers.lineCount || headers.bodyLineCount || watched.length),
+    available: !!(parsed || hosts.size || headers.lineCount || headers.bodyLineCount ||
+      headers.infoLineCount || dyn || watched.length),
     flavor,
     appVersion: (parsed ? parsed[2] : '') || envTop(headers, 'app_code'),
     appVersions,
-    appBuild: envTop(headers, 'app_version'),
+    appBuild: envTop(headers, 'app_version') || (dyn ? dyn[1] : ''),
     cfNetwork: parsed ? parsed[3] : '',
     darwin: parsed ? parsed[4] : '',
     device: namedDevice || uaModel,
@@ -376,7 +460,14 @@ function buildEnvironment(entries, httpCalls) {
     osVersion: iosDevice.osVersion,
     osLabel,
     deviceOs,
-    performance: envTop(headers, 'device_performance') || envFirst(entries, RE_ENV_PERF),
+    performance: envTop(headers, 'device_performance') || envFirst(entries, RE_ENV_PERF) || (dyn ? dyn[4] : ''),
+    performanceV2: envFirst(entries, RE_ENV_PERF_V2, 1, 'devicePerformanceV2'),
+    // Đơn vị MB, y như dòng log. Đổi sang GB là việc của renderer (envGb).
+    ram: headers.storage.ram,
+    storageTotal: headers.storage.total,
+    storageFree: headers.storage.free,
+    storageFreeMin: headers.storage.freeMin,
+    storageFreeMax: headers.storage.freeMax,
     lang: envTop(headers, 'lang') || envTop(headers, 'M-Lang') || envFirst(entries, RE_ENV_LANG),
     timezone: envTop(headers, 'M-Timezone'),
     channel: envTop(headers, 'channel'),
@@ -387,6 +478,7 @@ function buildEnvironment(entries, httpCalls) {
     miniApps,
     headerLineCount: headers.lineCount,
     bodyLineCount: headers.bodyLineCount,
+    deviceInfoLineCount: headers.infoLineCount,
     hostCount: hosts.size,
     nonProdHosts,
     // Bản Staging/UAT mà lại gọi toàn host không có dấu hiệu uat/dev — gặp thật trên một log. Chỉ NÓI

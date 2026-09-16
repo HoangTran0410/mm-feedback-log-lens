@@ -134,10 +134,54 @@ const SESSION_ORPHAN_TIP = 'Đoạn đầu log, nằm trước lần khởi đ�
   'bắt đầu phiên trong file này (log bị cắt bớt, hoặc app đã chạy từ trước đó). Số liệu của nó là số ' +
   'liệu của một phần phiên, không phải cả phiên.';
 
-function formatClock(ts) {
+// Log ghi giờ theo GMT+07:00 (chuỗi "GMT+07:00" nằm ngay trên từng dòng), nên mọi phép đổi ts → ngày/giờ
+// ở đây đều dời +7h rồi đọc theo UTC — không phụ thuộc múi giờ của máy đang mở trang admin.
+const LOG_TZ_OFFSET_MS = 7 * 3600000;
+
+// Ngày lịch (theo GMT+7) của một mốc, dưới dạng số nguyên — hai mốc cùng số là cùng ngày.
+function dayKeyOf(ts) {
+  return Math.floor((ts + LOG_TZ_OFFSET_MS) / 86400000);
+}
+
+// "16/09/2026" — dùng cho phụ đề, hàng đầu ngày, ticket.
+function formatDate(ts) {
+  if (!ts) return '';
+  const iso = new Date(ts + LOG_TZ_OFFSET_MS).toISOString();
+  return iso.slice(8, 10) + '/' + iso.slice(5, 7) + '/' + iso.slice(0, 4);
+}
+
+// Mốc giờ hiện trên panel. Log MỘT ngày ra "HH:mm:ss" y như trước; log NHIỀU ngày ra "dd/MM HH:mm:ss".
+// Đọc cờ từ lensState.data chứ không nhận tham số: 32 chỗ gọi rải ở 7 file (bảng, chip, ticket, minimap,
+// thanh xuyên thấu) đều phải đổi theo cùng một luật, sửa từng chỗ là sót. Gặp thật trên một log
+// production trải 12 ngày: "Lỗi nổi bật 20:30:16 → 20:05:37" đọc như đi ngược thời gian, và người đọc
+// tưởng cả log nằm trong một ngày. Không ép ngày lên log một ngày: ba log thật dài 234–572s, thêm 6 ký
+// tự vào mọi mốc của panel 480px mà không thêm thông tin.
+//
+// `data` (tuỳ chọn): log đang được xử lý khi lensState.data CHƯA trỏ tới nó — các phép kiểm (02n) chạy
+// trong attachInsights, trước khi scanLog gán lensState.data, nên đọc cờ qua biến toàn cục là đọc cờ
+// của log cũ (đã dính: dòng ✗ trên log hai ngày in giờ không có ngày).
+function formatClock(ts, data) {
   if (!ts) return '--:--:--';
-  const date = new Date(ts + 7 * 3600000);
-  return date.toISOString().slice(11, 19);
+  const iso = new Date(ts + LOG_TZ_OFFSET_MS).toISOString();
+  const clock = iso.slice(11, 19);
+  const source = data || lensState.data;
+  const multiDay = !!(source && source.multiDay);
+  return multiDay ? iso.slice(8, 10) + '/' + iso.slice(5, 7) + ' ' + clock : clock;
+}
+
+// "Thứ Ba 16/09/2026" — hàng đầu ngày ở tab Diễn biến. Thứ trong tuần để người đọc thấy ngay "cuối tuần"
+// mà không phải tra lịch.
+const DAY_NAMES = ['Chủ nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy'];
+function formatDayLabel(ts) {
+  if (!ts) return '';
+  return DAY_NAMES[new Date(ts + LOG_TZ_OFFSET_MS).getUTCDay()] + ' ' + formatDate(ts);
+}
+
+// Mốc đầy đủ cho tooltip: "16/09/2026 09:33:18.123". Tooltip không tốn chỗ nên luôn đủ, kể cả log một ngày.
+function formatStamp(ts) {
+  if (!ts) return '';
+  const iso = new Date(ts + LOG_TZ_OFFSET_MS).toISOString();
+  return formatDate(ts) + ' ' + iso.slice(11, 23);
 }
 
 function formatDuration(ms) {
@@ -145,10 +189,12 @@ function formatDuration(ms) {
   if (ms < 1000) return ms + 'ms';
   if (ms < 60000) return (ms / 1000).toFixed(ms < 10000 ? 1 : 0) + 's';
   // Khoảng lặng giữa hai lần mở app có thể dài vài tiếng. "14182s" thì không ai đọc ra là gần bốn
-  // tiếng — phải tự chia trong đầu. Trên một phút thì đổi sang phút/giờ.
+  // tiếng — phải tự chia trong đầu. Trên một phút thì đổi sang phút/giờ; trên một ngày thì ngày/giờ
+  // (ticket của log 12 ngày từng ghi "log chỉ phủ 279h30m").
   const totalSeconds = Math.round(ms / 1000);
   const minutes = Math.floor(totalSeconds / 60) % 60;
   const hours = Math.floor(totalSeconds / 3600);
+  if (hours >= 24) return Math.floor(hours / 24) + 'd' + String(hours % 24).padStart(2, '0') + 'h';
   if (hours) return hours + 'h' + String(minutes).padStart(2, '0') + 'm';
   return minutes + 'm' + String(totalSeconds % 60).padStart(2, '0') + 's';
 }

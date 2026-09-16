@@ -22,6 +22,10 @@ const RE_METHOD = /\[Method: ([A-Z]+)\]/;
 const RE_URL = /\[URL: (\S+?)\]/;
 const RE_STATUS = /--status: (\d+)/;
 const RE_ERRCODE = /"errorCode"\s*:\s*"?(-?\d+)|errorCode=(-?\d+)/;
+// Response lỗi của ktor: "--error: Request timeout has expired [url=…, request_timeout=20000 ms]". Không có
+// status, không có errorCode — bản cũ vì thế KHÔNG coi timeout là bất thường, trong khi 84 call "không
+// thấy response" thì bị: đếm ngược trên log production autoId=5963565 (19 response, cả 19 là timeout).
+const RE_HTTP_ERROR = /--error:\s*(.+?)\]?\s*$/;
 const RE_BATCH = /LOGGER: END OF BATCH/;
 // Trạng thái app nằm ghép trong dòng MQTT: "... - appState: BACKGROUND - isReady: false".
 // Đây là chỗ DUY NHẤT trong log nói ra app đang ở nền hay đang mở — không có dòng lifecycle riêng
@@ -37,10 +41,17 @@ const RE_APP_STATE = /appState[:= ]+([A-Z]+)/;
 //   - khoảng cách GIỮA ba mốc của cùng một lần khởi động: 369, 382, 470, 916, 1000, 1119, 1829, 2078ms
 //   - khoảng cách giữa HAI lần khởi động thật: 75 440ms và 163 029ms
 // Hai nhóm cách nhau 36 lần, nên ngưỡng 5s nằm giữa khoảng trống đó, không sát mép nào.
+// `primary`: mốc CHÍNH — dòng đầu tiên app ghi khi mở, luôn mở phiên mới (theo luật chùm). Hai mốc còn lại
+// là mốc PHỤ: chỉ mở phiên khi phiên hiện tại chưa có mốc chính. Đo trên log production 8848 dòng
+// (autoId=5963565): 11 lần mở app mà đếm ra 16 phiên, vì "[PERF] SyncAppFeature, start" đến 20s sau
+// "syncStartApp" (đúng bằng timeout HTTP — sync feature chỉ chạy sau khi fetch features timeout; 3 lần
+// trong log đó) và "syncStartApp" lặp lại 19 phút sau khi mở app (1 lần). Ngưỡng chùm 5s không đủ, và
+// nới ngưỡng cũng không đủ — mốc phụ đơn giản không phải là "mở app". Giữ chúng vì bản app không ghi
+// MomoDatabase init OK thì vẫn còn đường nhận ra lần mở app.
 const SESSION_MARKERS = [
-  { kind: 'db', re: /MomoDatabase init OK/ },
-  { kind: 'sync', re: /@@ appSync >> syncStartApp/ },
-  { kind: 'perf', re: /\[PERF\] SyncAppFeature, start/ },
+  { kind: 'db', re: /MomoDatabase init OK/, primary: true },
+  { kind: 'sync', re: /@@ appSync >> syncStartApp/, primary: false },
+  { kind: 'perf', re: /\[PERF\] SyncAppFeature, start/, primary: false },
 ];
 const SESSION_BURST_MS = 5000;
 
@@ -51,11 +62,16 @@ const SESSION_BURST_MS = 5000;
 // `filter.session` theo kiểu truthy ở nhiều chỗ: phiên 0 sẽ bị đọc thành "không lọc phiên nào".
 const SESSION_ORPHAN_INDEX = -1;
 
-function sessionMarkerKind(message) {
+function sessionMarker(message) {
   for (let i = 0; i < SESSION_MARKERS.length; i += 1) {
-    if (SESSION_MARKERS[i].re.test(message)) return SESSION_MARKERS[i].kind;
+    if (SESSION_MARKERS[i].re.test(message)) return SESSION_MARKERS[i];
   }
-  return '';
+  return null;
+}
+
+function sessionMarkerKind(message) {
+  const marker = sessionMarker(message);
+  return marker ? marker.kind : '';
 }
 
 function getLogRowElements() {
@@ -119,6 +135,7 @@ function parseHttpFields(body) {
   let direction = 'other';
   if (body.indexOf('ResponsePayload') >= 0) direction = 'res';
   else if (body.indexOf('RequestPayload') >= 0) direction = 'req';
+  const error = body.indexOf('--error:') >= 0 ? RE_HTTP_ERROR.exec(body) : null;
 
   return {
     method: method[1],
@@ -128,6 +145,7 @@ function parseHttpFields(body) {
     direction,
     status: status ? Number(status[1]) : null,
     errorCode: errCode ? Number(errCode[1] != null ? errCode[1] : errCode[2]) : null,
+    error: error ? error[1].trim() : null,
   };
 }
 
@@ -315,6 +333,7 @@ function makeHttpCall(entry) {
     path: http.path,
     status: http.status,
     errorCode: http.errorCode,
+    error: http.error,
     duration: null,
   };
 }
@@ -342,6 +361,7 @@ function pairHttpSides(reqs, ress, calls) {
     call.resIndex = res.domIndex;
     call.status = res.http.status;
     call.errorCode = res.http.errorCode;
+    call.error = res.http.error;
     // Lệch âm (response ghi trước request) thì để trống chứ không báo số âm: không biết call chạy bao
     // lâu thì hàng đó hiện giờ thay vì hiện một con số sai.
     const delta = res.ts && req.ts ? res.ts - req.ts : -1;
@@ -431,8 +451,31 @@ function buildGaps(entries, gapThresholdMs) {
   return { timed, gaps };
 }
 
-function isBadHttpCall(call) {
-  if (call.resIndex === null) return true;
+// Đếm trên CẢ LOG một lần, không theo view: có bản app không ghi ResponsePayload cho call thành công (đo:
+// 99 request, 0 response thành công trên autoId=5963565, trong khi SOF_IN_HOME_MSG có dữ liệu về ở dòng
+// SOF-MANAGER). Khi đó "không thấy response" không nói lên gì. Dưới 20 request thì chưa kết luận được,
+// giữ luật cũ.
+const HTTP_STATS_MIN_REQUESTS = 20;
+
+function computeHttpStats(entries) {
+  let requests = 0;
+  let responses = 0;
+  let successes = 0;
+  entries.forEach((entry) => {
+    const http = entry.http;
+    if (!http) return;
+    if (http.direction === 'res') {
+      responses += 1;
+      if (!http.error && (http.status == null || http.status < 400) && !(http.errorCode > 0)) successes += 1;
+    } else requests += 1;
+  });
+  return { requests, responses, successes, noResMeaningful: successes > 0 || requests < HTTP_STATS_MIN_REQUESTS };
+}
+
+// httpStats không có (gọi từ chỗ cũ) thì "không thấy response" vẫn là bất thường như trước.
+function isBadHttpCall(call, httpStats) {
+  if (call.error) return true;
+  if (call.resIndex === null) return !httpStats || httpStats.noResMeaningful;
   if (call.status && call.status >= 400) return true;
   return call.errorCode != null && call.errorCode !== 0;
 }
@@ -454,16 +497,22 @@ function analyzeLog(gapThresholdMs) {
   let lastMarkerTs = 0;
   let hasOrphanTail = false;
   let burstKinds = new Set();
+  // Phiên hiện tại đã có mốc chính chưa: có rồi thì mốc phụ đến muộn hay lặp lại không được xé phiên.
+  let sessionHasPrimary = false;
   entries.forEach((entry) => {
-    const kind = sessionMarkerKind(entry.message);
-    if (kind) {
+    const marker = sessionMarker(entry.message);
+    if (marker) {
+      const kind = marker.kind;
       const gap = entry.ts && lastMarkerTs ? entry.ts - lastMarkerTs : Infinity;
-      if (gap > SESSION_BURST_MS || burstKinds.has(kind)) {
+      const wantsNew = gap > SESSION_BURST_MS || burstKinds.has(kind);
+      if (wantsNew && (marker.primary || !sessionHasPrimary)) {
         sessionCount += 1;
         burstKinds = new Set();
+        sessionHasPrimary = false;
         entry.isSessionStart = true;
       }
       burstKinds.add(kind);
+      if (marker.primary) sessionHasPrimary = true;
       if (entry.ts) lastMarkerTs = entry.ts;
     }
     entry.session = sessionCount || SESSION_ORPHAN_INDEX;
@@ -492,6 +541,10 @@ function analyzeLog(gapThresholdMs) {
 
   // Phần phụ thuộc tập dòng (levels/groups/http/modules/...) nằm trong deriveStats, dùng chung với
   // lúc tính lại theo bộ lọc. Phần còn lại là thuộc tính của cả file, không bao giờ scope.
+  const firstTs = timeline.timed.length ? timeline.timed[0].ts : 0;
+  const lastTs = timeline.timed.length ? timeline.timed[timeline.timed.length - 1].ts : 0;
+  const dayCount = firstTs ? dayKeyOf(lastTs) - dayKeyOf(firstTs) + 1 : 0;
+  const httpStats = computeHttpStats(entries);
   return Object.assign({
     rowEls,
     entries,
@@ -504,7 +557,12 @@ function analyzeLog(gapThresholdMs) {
     outOfOrder,
     batchCount: entries.filter((entry) => entry.kind === 'batch').length,
     gaps: timeline.gaps,
-    firstTs: timeline.timed.length ? timeline.timed[0].ts : 0,
-    lastTs: timeline.timed.length ? timeline.timed[timeline.timed.length - 1].ts : 0,
-  }, deriveStats(entries, timeline.gaps));
+    firstTs,
+    lastTs,
+    // Số ngày lịch (GMT+7) log trải qua. Từ hai ngày trở lên thì formatClock() in thêm dd/MM lên mọi
+    // mốc, minimap có thước ngày, tab Diễn biến có hàng đầu ngày, ticket khai số ngày ở dòng đầu.
+    dayCount,
+    multiDay: dayCount > 1,
+    httpStats,
+  }, deriveStats(entries, timeline.gaps, httpStats));
 }

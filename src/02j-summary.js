@@ -24,7 +24,10 @@ function summaryEnvironment(data) {
   // env.osLabel chứ không ghép cứng chữ "iOS" ở đây: log Android sẽ ra "iOS 9".
   // Mã model đi kèm tên máy: tên thương mại thì không tra ngược được, còn mã model search ra đúng mẫu.
   out += summaryLine('Thiết bị', [env.device + (env.deviceModel ? ' (' + env.deviceModel + ')' : ''),
-    env.osLabel, env.performance].filter(Boolean).join(' · '));
+    env.osLabel, envPerfLabel(env, env.performance),
+    env.ram ? 'RAM ' + envGb(env.ram) + ' GB' : '',
+    env.storageTotal ? 'trống ' + envGb(env.storageFree) + '/' + envGb(env.storageTotal) + ' GB' : '',
+  ].filter(Boolean).join(' · '));
   // Log phủ nhiều ngày thì người dùng có thể đã nâng cấp app giữa chừng. Bản cũ ghi bản HAY GẶP NHẤT
   // rồi dán luôn App Info của feedback vào sau, ra "5.13.1 · build 51310 · 5.15.0 - 51500" — hai bản
   // khác nhau nằm cạnh nhau mà không một chữ nào nói ra đó là hai bản.
@@ -74,6 +77,9 @@ function summaryBlindSpots(data) {
   if (data.outOfOrder) {
     notes.push(data.outOfOrder + ' dòng có timestamp lùi về trước — thứ tự dòng không phải thứ tự thời gian');
   }
+  if (data.httpStats && !data.httpStats.noResMeaningful) {
+    notes.push('bản app này không ghi ResponsePayload cho call thành công nên "thiếu response" không đếm được');
+  }
   if (data.hasOrphanTail) {
     notes.push('đoạn đầu log nằm trước lần khởi động đầu tiên thấy được — không biết phiên đó bắt đầu ' +
       'lúc nào và đã chạy bao lâu trước đó');
@@ -91,7 +97,7 @@ function summaryBlindSpots(data) {
 function summaryData(data) {
   if (!data.duplicate || !lensState.filter.skipDuplicate) return data;
   const entries = data.entries.filter((entry) => !entry.isDuplicate);
-  return Object.assign({}, data, deriveStats(entries, data.gaps), { entries });
+  return Object.assign({}, data, deriveStats(entries, data.gaps, data.httpStats), { entries });
 }
 
 function buildTicketSummary(fullData) {
@@ -105,8 +111,27 @@ function buildTicketSummary(fullData) {
   const abTags = data.configs.bySource.ab || [];
 
   let out = '## Feedback' + (context.AgentID ? ' · ' + context.AgentID : '') + '\n\n';
+  // Log nhiều ngày thì đây là dòng ĐẦU: mọi con số bên dưới cộng qua từng ấy ngày và từng ấy lần mở
+  // app, người đọc phải biết điều đó trước khi tin chúng — cùng lý do với dòng "Đổi giữa chừng".
+  if (data.multiDay) {
+    out += summaryLine('Log trải ' + data.dayCount + ' ngày (' + formatDate(data.firstTs).slice(0, 5) +
+      ' → ' + formatDate(data.lastTs) + ')', data.sessionCount + ' lần mở app');
+  }
   out += summaryEnvironment(data);
   out += '\n';
+
+  // Kết luận của các phép kiểm (02n): chỉ dòng ✗ và ? — dòng ✓ là để dev loại trừ trên panel, không phải
+  // để ghi vào ticket. Câu chữ vẫn là quan sát, cùng luật với cả khối này.
+  const verdicts = (fullData.checks ? fullData.checks.results : []).filter((result) => result.status !== 'ok');
+  if (verdicts.length) {
+    out += '### Kết luận\n';
+    verdicts.forEach((result) => {
+      out += '- ' + (result.status === 'fail' ? '✗' : '?') + ' ' + result.text +
+        // Dòng phụ (tên API timeout, request đang treo) đi cùng: ticket là chỗ tên API cần nhất.
+        (result.detail ? ' _(' + result.detail + ')_' : '') + '\n';
+    });
+    out += '\n';
+  }
 
   if (groups.length) {
     out += '### ' + groups.length + ' nhóm lỗi nổi bật\n';

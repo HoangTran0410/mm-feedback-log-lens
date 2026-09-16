@@ -90,7 +90,8 @@ function loadLens() {
     'claimLensOwnership,isLensOwner,isLensOutranked,LENS_RANK,LENS_OWNER_ATTR,' +
     'renderTraceFailSection,isBadHttpCall,setTimeWindowPreset,isWindowPresetActive,' +
     'formatWindowLabel,retargetTimeWindow,extractDurations,renderCorrelationList,' +
-    'filterByLevel,miniAppBuildPath,parseBundleExec};';
+    'filterByLevel,miniAppBuildPath,parseBundleExec,formatClock,formatStamp,formatHeaderSubtitle,' +
+    'renderDayRuler,runChecks,hostStats,feedbackSession,rankGroupsByRarity,focusSession};';
   const wired = src.replace(/\n\}\)\(\);\s*$/, '\n' + exportLine + '\n})();\n');
   if (wired === src) throw new Error('khong chen duoc dong export vao IIFE cua extension/lens.js');
   (0, eval)(wired);
@@ -1848,7 +1849,8 @@ check('loi miniapp hien ra o tab Van de va vao ticket', () => {
   eq(L.aimIndicesFor(el).length, 4, 'tro toi ca bon dong');
 
   const ticket = L.buildTicketSummary(L.lensState.data);
-  const dong = ticket.split('\n').find((d) => d.indexOf('cinema') >= 0) || '';
+  // Mục "Kết luận" đứng trước cũng nhắc tới cinema — lấy đúng dòng của mục lỗi miniapp (có số lần ×N).
+  const dong = ticket.split('\n').find((d) => d.indexOf('cinema') >= 0 && d.indexOf('×') >= 0) || '';
   ok(dong.indexOf('code 223') >= 0 && dong.indexOf('×2') >= 0, 'ticket phai ghi ma loi va so lan: ' + dong);
 });
 
@@ -1864,8 +1866,11 @@ check('may & moi truong chay theo bo loc', () => {
   const sau = L.renderSummaryTab();
   L.lensState.filter.text = '';
   L.applyFilter(false);
-  ok(sau.indexOf('5.15.0') >= 0, 'loc vao dong cua ban moi thi phai ghi ban moi');
-  ok(sau.indexOf('5.13.1') < 0, 'khong duoc con ban cu trong tap dang xem');
+  // Chỉ xét mục Máy & môi trường: khối kết luận ở đầu tab cố ý đọc CẢ LOG (dòng ✗ "Đổi giữa log: Bản app
+  // 5.13.1 → 5.15.0" phải còn dù đang lọc) — cùng luật với ticket.
+  const mucSau = sau.slice(sau.indexOf('Máy &amp; môi trường'));
+  ok(mucSau.indexOf('5.15.0') >= 0, 'loc vao dong cua ban moi thi phai ghi ban moi');
+  ok(mucSau.indexOf('5.13.1') < 0, 'khong duoc con ban cu trong tap dang xem');
 });
 
 check('loc het dong request thi noi ra la do bo loc, khong im lang bien mat', () => {
@@ -2137,6 +2142,637 @@ check('nhuong quyen: ban hang cao hon luon thang, bat ke thu tu nap', () => {
   ok(!L.isLensOutranked(), 'nhan cu khong duoc chan ban moi');
   ok(L.claimLensOwnership(), 'gianh duoc');
   html.removeAttribute(L.LENS_OWNER_ATTR);
+});
+
+/* ------------------------------------------------ máy: RAM, bộ nhớ, đời máy, tên máy */
+
+// Đo trên log production 8848 dòng (autoId=5963565, Oppo A60, 11 lần mở app): mỗi lần mở app ghi đúng
+// một dòng "[Module: DeviceInfo] Performance info: high-end || ram: 7573 || freeStorage: 137564 ||
+// totalStorage: 230147" (đơn vị MB). Cùng log: body của bản 5.13.1 ghi deviceName="CPH2631" (mã model)
+// còn bản 5.15.0 ghi "Oppo A60" — cùng một máy, cùng User-Agent CPH2631 — mà panel báo "Tên máy: 2 giá
+// trị, đổi giữa chừng", tức nói log bị trộn từ hai máy. Sai.
+const dongMay = (ts, body, uaModel) =>
+  '2026-01-02 ' + ts + ' GMT+07:00 INFO    [Module: HTTP] [Method: POST] [URL: https://api.demo/vi/x] ' +
+  '[RequestPayload: --encrypted: false --body: ' + body + ' --encryptedBody:  --header: ' +
+  '{"map_appId":"vn.momo.myvoucher","map_miniAppVersion":"12","User-Agent":' +
+  '"momotransfer/5.15.0.51500 Dalvik/2.1.0 (Linux; U; Android 13; ' + uaModel + ' Build/TKQ1.221114.001)"}]';
+rows = [
+  '2026-01-02 10:00:00:010 GMT+07:00 INFO    [Module: GiaLapDb] MomoDatabase init OK',
+  '2026-01-02 10:00:00:200 GMT+07:00 INFO    [Module: DeviceInfo] Performance info: high-end || ram: 7573 || freeStorage: 137564 || totalStorage: 230147 ',
+  '2026-01-02 10:00:00:300 GMT+07:00 INFO    [Module: DeviceProfileManager] DeviceProfileManager >> devicePerformance v2 >> devicePerformance: high-end >> devicePerformanceV2: mid-end',
+  dongMay('10:00:01:000', '{"appCode":"5.13.1","appVer":51310,"deviceName":"CPH2631","deviceOS":"android"}', 'CPH2631'),
+  dongMay('10:00:02:000', '{"appCode":"5.15.0","appVer":51500,"deviceName":"Oppo A60","deviceOS":"android"}', 'CPH2631'),
+  dongMay('10:00:03:000', '{"appCode":"5.15.0","appVer":51500,"deviceName":"Oppo A60","deviceOS":"android"}', 'CPH2631'),
+  '2026-01-02 10:05:00:010 GMT+07:00 INFO    [Module: GiaLapDb] MomoDatabase init OK',
+  '2026-01-02 10:05:00:200 GMT+07:00 INFO    [Module: DeviceInfo] Performance info: high-end || ram: 7573 || freeStorage: 130000 || totalStorage: 230147 ',
+].map(makeRow);
+scan();
+renderAll('log co dong DeviceInfo');
+
+check('doc RAM va bo nho tu dong DeviceInfo, don vi MB', () => {
+  const env = L.lensState.data.environment;
+  eq(env.ram, 7573, 'RAM (MB)');
+  eq(env.storageTotal, 230147, 'tong bo nho (MB)');
+  eq(env.storageFree, 130000, 'bo nho trong lay lan cuoi thay');
+  eq(env.storageFreeMin, 130000, 'thap nhat');
+  eq(env.storageFreeMax, 137564, 'cao nhat');
+  eq(env.deviceInfoLineCount, 2, 'hai dong DeviceInfo = hai lan mo app');
+});
+
+check('RAM va bo nho hien o hang Doi may theo GB, khong them hang moi', () => {
+  const html = L.renderSummaryTab();
+  const muc = html.slice(html.indexOf('Máy &amp; môi trường'));
+  ok(muc.indexOf('RAM 7.4 GB') >= 0, 'RAM ra GB mot chu so thap phan: ' + muc.slice(0, 300));
+  ok(muc.indexOf('trống 127/225 GB') >= 0, 'bo nho trong / tong theo GB');
+  ok(muc.indexOf('>RAM<') < 0 && muc.indexOf('>Bộ nhớ<') < 0, 'khong duoc them hang rieng cho RAM / bo nho');
+});
+
+check('devicePerformanceV2 khac v1 thi hien ca hai', () => {
+  const env = L.lensState.data.environment;
+  eq(env.performance, 'high-end', 'v1');
+  eq(env.performanceV2, 'mid-end', 'v2');
+  ok(L.renderSummaryTab().indexOf('high-end (v2: mid-end)') >= 0, 'hang Doi may ghi ca hai');
+});
+
+check('ten may trung ma model trong User-Agent thi la CUNG mot may, khong bao doi giua chung', () => {
+  const env = L.lensState.data.environment;
+  eq(env.device, 'Oppo A60', 'ten nguoi doc duoc');
+  eq(env.deviceModel, 'CPH2631', 'ma model giu rieng');
+  const tenMay = env.watched.find((field) => field.key === 'device-name');
+  ok(tenMay, 'van co truong Ten may');
+  eq(tenMay.values.length, 1, 'chi MOT gia tri sau khi gop');
+  eq(tenMay.values[0].count, 3, 'so lan cong don ca hai cach ghi');
+  ok(env.changed.every((field) => field.key !== 'device-name'), 'khong duoc bao Ten may doi giua chung');
+  ok(L.renderSummaryTab().indexOf('Oppo A60 (CPH2631)') >= 0, 'hien ten kem ma model');
+});
+
+check('RAM va tong bo nho la truong dang theo doi: doi la khong con mot may', () => {
+  const env = L.lensState.data.environment;
+  ok(env.watched.some((field) => field.key === 'ram'), 'RAM trong danh sach theo doi');
+  ok(env.watched.some((field) => field.key === 'storageTotal'), 'tong bo nho trong danh sach theo doi');
+  ok(!env.watched.some((field) => field.key === 'storageFree'), 'bo nho TRONG thi khong — doi giua chung la binh thuong');
+});
+
+check('ticket: dong Thiet bi mang RAM va bo nho trong', () => {
+  const ticket = L.buildTicketSummary(L.lensState.data);
+  const may = ticket.split('\n').find((d) => d.indexOf('Thiết bị') >= 0) || '';
+  ok(may.indexOf('RAM 7.4 GB') >= 0 && may.indexOf('trống 127/225 GB') >= 0, 'ticket: ' + may);
+});
+
+// Log bị cắt sớm (chưa có request HTTP nào) vẫn khai được hệ điều hành / đời máy / bản app từ URL
+// DynamicConfig — dòng đó ghi ở dòng thứ ~60 ngay lúc mở app, sớm hơn request đầu tiên vài trăm dòng.
+// osVersion trong URL là API LEVEL (36 = Android 16), không phải tên phiên bản.
+rows = [
+  '2026-01-02 10:00:00:010 GMT+07:00 INFO    [Module: GiaLapDb] MomoDatabase init OK',
+  '2026-01-02 10:00:00:590 GMT+07:00 INFO     @@DynamicConfig :: Attempting to fetch https://cfg.demo/v1/configs/vn.demo?appVersionCode=51500&os=android&osVersion=36&devicePerformance=high-end from endpoint 1',
+].map(makeRow);
+scan();
+renderAll('log chi co URL DynamicConfig');
+check('URL DynamicConfig la duong du phong cho he dieu hanh, doi may, ban build', () => {
+  const env = L.lensState.data.environment;
+  eq(env.osLabel, 'Android 16 (API 36)', 'API level doi ra ten phien ban');
+  eq(env.performance, 'high-end', 'doi may');
+  eq(env.appBuild, '51500', 'ban build');
+  ok(env.available, 'muc phai hien');
+});
+rows = fixture.build().map(makeRow);
+scan();
+
+/* ----------------------------------------- HTTP: response lỗi, và log không ghi response thành công */
+
+// Đo trên log production 8848 dòng (autoId=5963565): 99 dòng request, 19 dòng response và CẢ 19 đều là
+// "--error: Request timeout has expired" — 0 response thành công. Bản app đó không ghi ResponsePayload cho
+// call thành công (SOF_IN_HOME_MSG có dữ liệu về, thấy ở dòng SOF-MANAGER, mà không có ResponsePayload).
+// Bản cũ: timeout KHÔNG bị coi là bất thường (status null, errorCode null) còn 84 call "no res" thì bị —
+// tức đếm ngược.
+const dongReq = (ts, url) => '2026-01-02 ' + ts + ' GMT+07:00 WARNING [Module: HTTP] [Method: POST] [URL: ' +
+  url + '] [RequestPayload: --encrypted: false --body: {"a":1} --header: {"x":"y"}]';
+const dongTimeout = (ts, url) => '2026-01-02 ' + ts + ' GMT+07:00 ERROR   [Module: HTTP] [Method: POST] [URL: ' +
+  url + '] [ResponsePayload: --error: Request timeout has expired [url=' + url + ', request_timeout=20000 ms]]';
+const dongResOk = (ts, url) => '2026-01-02 ' + ts + ' GMT+07:00 INFO    [Module: HTTP] [Method: POST] [URL: ' +
+  url + '] [ResponsePayload: --status: 200 --body: {"errorCode":0}]';
+rows = [
+  '2026-01-02 10:00:00:010 GMT+07:00 INFO    [Module: GiaLapDb] MomoDatabase init OK',
+  dongReq('10:00:01:000', 'https://m.demo.io/home'),
+  dongTimeout('10:00:21:000', 'https://m.demo.io/home'),
+  dongReq('10:00:02:000', 'https://api.demo.vn/sof'),
+].map(makeRow);
+scan();
+check('response --error: la call bat thuong, va mang chu loi', () => {
+  const calls = L.lensState.data.httpCalls;
+  const home = calls.find((call) => call.path === '/home');
+  ok(home.error && home.error.indexOf('Request timeout') === 0, 'call.error: ' + home.error);
+  ok(L.isBadHttpCall(home), 'timeout phai la bat thuong');
+});
+check('log co it request (<20) thi "khong thay response" van la bat thuong nhu cu', () => {
+  const d = L.lensState.data;
+  eq(d.httpStats.requests, 2, 'so request');
+  eq(d.httpStats.successes, 0, 'khong response thanh cong');
+  eq(d.httpStats.noResMeaningful, true, 'it request qua, chua ket luan duoc gi -> giu luat cu');
+  eq(d.badHttpCalls.length, 2, 'ca timeout lan no-res');
+});
+// 25 request, 0 response thành công: "no res" không nói lên gì, chỉ còn timeout là bất thường.
+rows = ['2026-01-02 10:00:00:010 GMT+07:00 INFO    [Module: GiaLapDb] MomoDatabase init OK']
+  .concat(Array.from({ length: 25 }, (v, i) => dongReq('10:00:' + String(10 + i).padStart(2, '0') + ':000',
+    'https://api.demo.vn/call' + i)))
+  .concat([dongTimeout('10:00:59:000', 'https://api.demo.vn/call3')])
+  .map(makeRow);
+scan();
+check('log khong ghi response thanh cong: "no res" khong tinh la bat thuong, timeout van tinh', () => {
+  const d = L.lensState.data;
+  eq(d.httpStats.requests, 25, 'so request');
+  eq(d.httpStats.noResMeaningful, false, 'nhieu request ma 0 response thanh cong');
+  eq(d.badHttpCalls.length, 1, 'chi con call timeout');
+  ok(L.renderSummaryTab().indexOf('HTTP bất thường') >= 0, 'the van hien');
+});
+// Có response thành công thì luật cũ vẫn đúng.
+rows = ['2026-01-02 10:00:00:010 GMT+07:00 INFO    [Module: GiaLapDb] MomoDatabase init OK']
+  .concat(Array.from({ length: 25 }, (v, i) => dongReq('10:00:' + String(10 + i).padStart(2, '0') + ':000',
+    'https://api.demo.vn/call' + i)))
+  .concat([dongResOk('10:00:59:000', 'https://api.demo.vn/call3')])
+  .map(makeRow);
+scan();
+check('co response thanh cong thi "no res" van la bat thuong', () => {
+  const d = L.lensState.data;
+  eq(d.httpStats.successes, 1, 'mot response thanh cong');
+  eq(d.httpStats.noResMeaningful, true, 'no-res co nghia');
+  eq(d.badHttpCalls.length, 24, '24 call khong co response');
+});
+rows = fixture.build().map(makeRow);
+scan();
+
+/* ------------------------------------------------------------- phép kiểm: kết luận trước */
+
+// Tái tạo hình dạng đã đo trên autoId=5963565: hai host chết (timeout 20s, không bao giờ trả lời) trong khi
+// host khác trả lời; API layout home nằm trên host chết; DynamicConfig fail endpoint 1 rồi lấy được ở
+// endpoint 2. Lặp lại ở hai phiên để phép kiểm nói được "giống hệt phiên trước".
+const dongDyn = (ts, host, ep) => '2026-01-02 ' + ts + ' GMT+07:00 INFO     @@DynamicConfig :: Attempting to fetch https://' +
+  host + '/v1/configs/vn.demo?appVersionCode=1&os=android&osVersion=28&devicePerformance=low-end from endpoint ' + ep;
+function phienChetHost(gio) {
+  // gio = 'HH:MM', s = 'SS:mmm'
+  const t = (s) => gio + ':' + s;
+  return [
+    '2026-01-02 ' + t('00:010') + ' GMT+07:00 INFO    [Module: GiaLapDb] MomoDatabase init OK',
+    dongDyn(t('00:500'), 'cfg-chet.demo', 1),
+    '2026-01-02 ' + t('03:000') + ' GMT+07:00 INFO     @@DynamicConfig :: All attempts failed for endpoint 1: Failed to fetch config: io.ktor.client.plugins.HttpRequestTimeoutException',
+    dongDyn(t('03:100'), 'cfg-song.demo', 2),
+    '2026-01-02 ' + t('03:400') + ' GMT+07:00 INFO     @@DynamicConfig :: Successfully fetched from endpoint 2',
+    '2026-01-02 ' + t('02:000') + ' GMT+07:00 INFO    [Module: AUTHEN] @@ auth >> refreshToken >> start',
+    '2026-01-02 ' + t('02:500') + ' GMT+07:00 INFO    [Module: AUTHEN] @@ refreshToken >> setTokenAvailable with reason REFRESH_TOKEN',
+    dongReq(t('03:000'), 'https://m.chet.io/cornerstone-portal-api/v1/home'),
+    dongReq(t('04:000'), 'https://api.song.vn/sof'),
+    dongResOk(t('04:300'), 'https://api.song.vn/sof'),
+    dongReq(t('05:000'), 'https://m.chet.io/xbanner/get'),
+    '2026-01-02 ' + t('10:000') + ' GMT+07:00 INFO    [Module: MoMoTracker] event: feature_app_platform | params: {action=user_screenshot, app_id=vn.demo, feature_code=tabbar_home, screen_name=Home}',
+    dongTimeout(t('23:000'), 'https://m.chet.io/cornerstone-portal-api/v1/home'),
+    '2026-01-02 ' + t('23:100') + ' GMT+07:00 ERROR   [Method: CORNERSTONE] get cornerstone server failed === HttpRequestTimeoutException',
+    dongTimeout(t('25:000'), 'https://m.chet.io/xbanner/get'),
+    '2026-01-02 ' + t('26:000') + ' GMT+07:00 ERROR   [Module: NotificationRepository] Request timeout has expired [url=https://m.chet.io/noti, request_timeout=20000 ms]',
+  ];
+}
+rows = phienChetHost('10:00').concat(phienChetHost('10:10')).map(makeRow);
+scan();
+renderAll('log chet theo host');
+check('feedbackSession la phien cuoi', () => {
+  const s = L.feedbackSession(L.lensState.data);
+  eq(s.index, 2, 'phien 2');
+});
+check('hostStats: dem request / phan hoi / timeout theo host, ke ca timeout ghi o module khac', () => {
+  const stats = L.hostStats(L.lensState.data, 2);
+  const chet = stats.get('m.chet.io');
+  eq(chet.req, 2, 'hai request toi host chet');
+  eq(chet.ok, 0, 'khong phan hoi');
+  eq(chet.timeout, 3, 'hai timeout HTTP + mot timeout o NotificationRepository');
+  eq(stats.get('api.song.vn').ok, 1, 'host song co phan hoi');
+  ok(chet.lines.length >= 5, 'phai giu dong bang chung');
+});
+check('host-reach: ✗ khi co host chet trong khi host khac tra loi, va noi ro giong phien truoc', () => {
+  const r = L.lensState.data.checks.results.find((x) => x.id === 'host-reach');
+  eq(r.status, 'fail', 'trang thai');
+  ok(r.text.indexOf('m.chet.io') >= 0 && r.text.indexOf('api.song.vn') >= 0, 'phai neu ca host chet lan host song: ' + r.text);
+  ok(r.text.indexOf('0/2') >= 0, 'so request/phan hoi: ' + r.text);
+  ok(r.text.indexOf('1/1 lần mở app trước') >= 0, 'so voi phien truoc: ' + r.text);
+  ok(r.lines.length >= 5, 'bang chung');
+  ok(r.text.indexOf('nguyên nhân') < 0, 'khong duoc ket luan nguyen nhan');
+});
+check('host-reach liet ke API nao timeout tren host chet, khong dac cach API nao', () => {
+  const r = L.lensState.data.checks.results.find((x) => x.id === 'host-reach');
+  ok(r.detail && r.detail.indexOf('cornerstone-portal-api/v1/home') >= 0 && r.detail.indexOf('xbanner/get') >= 0 &&
+    / noti$|, noti/.test(r.detail), 'dong phu phai neu ca ba duong timeout: ' + r.detail);
+  ok(!L.lensState.data.checks.results.some((x) => x.id === 'cns-portal' || x.id === 'home-layout'),
+    'khong con phep kiem rieng cho cornerstone');
+  const html = L.renderSummaryTab();
+  ok(html.indexOf('fll-vl-d') >= 0 && html.indexOf('cornerstone-portal-api/v1/home') >= 0, 'dong phu duoc ve');
+});
+// Mốc "user chụp màn" là event user_screenshot (trên log thật: 09:32:32, 46s TRƯỚC cuối log). Mệnh đề "khi
+// request còn treo" bản cũ so với cuối log nên chưa bao giờ đúng. Fixture: chụp màn lúc :10, hai request
+// gọi lúc :03 và :05 chưa có phản hồi, sau đó timeout.
+check('pending-at-shot: request nao dang treo LUC USER CHUP MAN, ap cho moi API', () => {
+  const r = L.lensState.data.checks.results.find((x) => x.id === 'pending-at-shot');
+  eq(r.status, 'fail', r.text);
+  ok(r.text.indexOf('10:10:10') >= 0, 'moc chup man: ' + r.text);
+  ok(r.text.indexOf('2 request') >= 0, 'hai request dang treo: ' + r.text);
+  ok(r.detail.indexOf('cornerstone-portal-api/v1/home') >= 0 && r.detail.indexOf('xbanner/get') >= 0, r.detail);
+  ok(r.lines.length >= 2, 'bang chung');
+});
+check('config-fallback: ✗ khi endpoint 1 fail va endpoint 2 OK, neu ten ca hai host', () => {
+  const r = L.lensState.data.checks.results.find((x) => x.id === 'config-fallback');
+  eq(r.status, 'fail', 'trang thai');
+  ok(r.text.indexOf('cfg-chet.demo') >= 0 && r.text.indexOf('cfg-song.demo') >= 0, r.text);
+});
+check('ket qua xep fail truoc, ok sau', () => {
+  const st = L.lensState.data.checks.results.map((x) => x.status);
+  const firstOk = st.indexOf('ok');
+  ok(firstOk < 0 || st.slice(firstOk).every((s) => s === 'ok'), 'ok phai nam cuoi: ' + st.join(','));
+});
+// Log mọi host đều trả lời: host-reach ✓, home-layout ✓, config-fallback null (không có DynamicConfig).
+rows = [
+  '2026-01-02 10:00:00:010 GMT+07:00 INFO    [Module: GiaLapDb] MomoDatabase init OK',
+  dongReq('10:00:01:000', 'https://m.song.io/cornerstone-portal-api/v1/home'),
+  dongResOk('10:00:01:400', 'https://m.song.io/cornerstone-portal-api/v1/home'),
+  dongReq('10:00:02:000', 'https://api.song.vn/sof'),
+  dongResOk('10:00:02:300', 'https://api.song.vn/sof'),
+].map(makeRow);
+scan();
+check('moi host deu tra loi: host-reach ✓, config-fallback va pending-at-shot khong ap dung', () => {
+  const byId = (id) => L.lensState.data.checks.results.find((x) => x.id === id);
+  eq(byId('host-reach').status, 'ok', 'host');
+  ok(!byId('cns-portal'), 'khong con phep kiem rieng cho cornerstone');
+  // Không có event user_screenshot thì không biết user chụp lúc nào — không nói gì, khác với "không treo".
+  ok(!byId('pending-at-shot'), 'khong co event chup man thi khong ap dung');
+  ok(!byId('config-fallback'), 'khong co dong DynamicConfig thi khong noi gi');
+});
+rows = [
+  '2026-01-02 10:00:00:010 GMT+07:00 INFO    [Module: GiaLapDb] MomoDatabase init OK',
+  dongReq('10:00:01:000', 'https://api.song.vn/sof'),
+  dongResOk('10:00:01:300', 'https://api.song.vn/sof'),
+  '2026-01-02 10:00:05:000 GMT+07:00 INFO    [Module: MoMoTracker] event: feature_app_platform | params: {action=user_screenshot, app_id=vn.demo, screen_name=Home}',
+].map(makeRow);
+scan();
+check('pending-at-shot ✓ khi co chup man ma moi request da co phan hoi truoc do', () => {
+  const r = L.lensState.data.checks.results.find((x) => x.id === 'pending-at-shot');
+  eq(r.status, 'ok', r && r.text);
+  ok(r.text.indexOf('10:00:05') >= 0, 'kem moc chup man: ' + r.text);
+});
+rows = fixture.build().map(makeRow);
+scan();
+check('fixture chinh: runChecks khong nga, khong co ket qua nao thieu text', () => {
+  const c = L.lensState.data.checks;
+  ok(c && Array.isArray(c.results), 'co checks');
+  ok(c.results.every((r) => r.text && r.id && r.status), 'moi ket qua du truong');
+});
+
+// --- sáu phép kiểm còn lại
+rows = phienChetHost('10:00').concat([
+  '2026-01-02 10:00:30:000 GMT+07:00 WARNING [Module: MiniAppErrorContext] Add error context key: u1 {errorMiniAppId=vn.demo.rap_phim, miniAppVersion=4042, errorCode=223, errorMessage=Loi demo, errorStack=',
+  '2026-01-02 10:00:31:000 GMT+07:00 ERROR   [Module: AndroidRuntime] FATAL EXCEPTION: main java.lang.IllegalStateException: demo',
+]).map(makeRow);
+scan();
+check('auth-refresh ✓ khi co setTokenAvailable sau refreshToken start', () => {
+  const r = L.lensState.data.checks.results.find((x) => x.id === 'auth-refresh');
+  eq(r.status, 'ok', r.text);
+  ok(r.text.indexOf('10:00:02') >= 0, 'kem moc gio: ' + r.text);
+});
+check('miniapp-error ✗ liet ke app va ma loi', () => {
+  const r = L.lensState.data.checks.results.find((x) => x.id === 'miniapp-error');
+  eq(r.status, 'fail', r.text);
+  ok(r.text.indexOf('vn.demo.rap_phim') >= 0 && r.text.indexOf('223') >= 0, r.text);
+});
+check('crash ✗ khi co FATAL EXCEPTION trong phien', () => {
+  const r = L.lensState.data.checks.results.find((x) => x.id === 'crash');
+  eq(r.status, 'fail', r.text);
+  eq(r.lines.length, 1, 'mot dong bang chung');
+});
+rows = phienChetHost('10:00').map((t) => t.replace('setTokenAvailable with reason REFRESH_TOKEN', 'van dang cho')).map(makeRow);
+scan();
+check('auth-refresh ✗ khi refreshToken start ma khong thay setTokenAvailable', () => {
+  const r = L.lensState.data.checks.results.find((x) => x.id === 'auth-refresh');
+  eq(r.status, 'fail', r.text);
+});
+check('crash ✓ va miniapp-error ✓ khi khong co', () => {
+  const byId = (id) => L.lensState.data.checks.results.find((x) => x.id === id);
+  eq(byId('crash').status, 'ok', 'crash');
+  eq(byId('miniapp-error').status, 'ok', 'miniapp');
+});
+// app-changed dùng lại dòng thân/mã máy ở phần "máy" phía trên: hai bản app trong một log.
+rows = [
+  '2026-01-02 10:00:00:010 GMT+07:00 INFO    [Module: GiaLapDb] MomoDatabase init OK',
+  dongMay('10:00:01:000', '{"appCode":"5.13.1","appVer":51310,"deviceName":"Oppo A60","deviceOS":"android"}', 'CPH2631'),
+  dongMay('10:00:02:000', '{"appCode":"5.15.0","appVer":51500,"deviceName":"Oppo A60","deviceOS":"android"}', 'CPH2631'),
+].map(makeRow);
+scan();
+check('app-changed ✗ khi ban app doi giua log', () => {
+  const r = L.lensState.data.checks.results.find((x) => x.id === 'app-changed');
+  eq(r.status, 'fail', r.text);
+  ok(r.text.indexOf('5.13.1') >= 0 && r.text.indexOf('5.15.0') >= 0, r.text);
+});
+rows = fixture.build().map(makeRow);
+scan();
+check('time-order ? khi co dong timestamp lui', () => {
+  const r = L.lensState.data.checks.results.find((x) => x.id === 'time-order');
+  ok(!r || r.status === 'unknown', 'time-order chi la ?');
+  if (L.lensState.data.outOfOrder) ok(r, 'fixture co dong lui thi phai co ket qua');
+});
+
+// --- khối kết luận trên panel
+rows = phienChetHost('10:00').concat(phienChetHost('10:10')).map(makeRow);
+scan();
+check('khoi ket luan dung dau Tong quan: ✗ truoc, bang chung bam duoc, ok gop mot dong', () => {
+  const html = L.renderSummaryTab();
+  const at = html.indexOf('fll-verdict');
+  ok(at >= 0 && at < html.indexOf('fll-stats'), 'khoi phai nam TRUOC the thong ke');
+  ok(/fll-detail-h"[^>]*>Kết luận<\/div>/.test(html.slice(0, at)), 'khoi phai co nhan "Kết luận" ngay tren');
+  const block = html.slice(at, html.indexOf('>Chi tiết<'));
+  ok(block.indexOf('Lần mở app cuối') >= 0, 'tieu de');
+  ok(block.indexOf('data-act="copySummary"') >= 0, 'nut copy ticket nam TRONG khoi ket luan, khong con khoi rieng');
+  ok(html.indexOf('fll-focus"') < 0, 'khong con khoi .fll-focus rieng');
+  ok(block.indexOf('lần 2/2') >= 0, 'lan mo app 2/2: ' + block.slice(0, 300));
+  const fails = block.match(/fll-vl fail/g) || [];
+  ok(fails.length >= 3, 'host-reach + pending-at-shot + config-fallback, co ' + fails.length);
+  ok(block.indexOf('data-lines="') >= 0, 'dong ✗ mang data-lines');
+  eq((block.match(/fll-vl ok/g) || []).length, 1, 'moi dong ✓ gop thanh MOT dong');
+  const dongKetLuan = (block.match(/class="fll-vl [^"]*"[^>]*>.*?<\/div>/g) || []).join(' ');
+  ok(dongKetLuan.length > 0 && dongKetLuan.indexOf('nguyên nhân') < 0, 'dong ket luan khong co chu nguyen nhan');
+  ok(block.indexOf('✗') < block.indexOf('✓'), '✗ truoc ✓');
+});
+check('Tong quan khong con cau huong dan, chi con tooltip', () => {
+  const html = L.renderSummaryTab();
+  eq((html.match(/fll-hint/g) || []).length, 0, 'khong .fll-hint trong Tong quan');
+});
+check('dang loc thi khoi ket luan noi ro la tinh tren ca log', () => {
+  L.lensState.filter.levels = new Set(['ERROR']);
+  L.applyFilter(false);
+  ok(L.renderSummaryTab().indexOf('tính trên cả log') >= 0, 'phai co dong chu mo');
+  L.lensState.filter.levels = new Set();
+  L.applyFilter(false);
+});
+rows = fixture.build().map(makeRow);
+scan();
+check('huong dan cua muc nam trong tooltip cua tieu de, khong con la mot dong chu', () => {
+  const html = L.renderSummaryTab();
+  ok(html.indexOf('data-tip="Đọc từ') >= 0, 'muc May & moi truong');
+  ok(html.indexOf('data-tip="Popup và bottom sheet') >= 0, 'muc User da nhin thay gi');
+  eq((html.match(/fll-hint/g) || []).length, 0, 'khong .fll-hint tren fixture chinh');
+});
+
+// --- xếp theo độ hiếm
+// Chữ ký A có ở CẢ ba phiên (nền), chữ ký B chỉ ở phiên cuối và ít lần hơn: B phải đứng trước A. Đo trên
+// log thật: nhóm số 1 theo số lần là "AUTHEN AppVarz" 2640 lần, có ở mọi phiên; dòng quyết định 1 lần.
+const phienNen = (gio, coB) => [
+  '2026-01-02 ' + gio + ':00:010 GMT+07:00 INFO    [Module: GiaLapDb] MomoDatabase init OK',
+  '2026-01-02 ' + gio + ':00:100 GMT+07:00 ERROR   [Module: Nen] loi nen lap lai moi phien',
+  '2026-01-02 ' + gio + ':00:200 GMT+07:00 ERROR   [Module: Nen] loi nen lap lai moi phien',
+].concat(coB ? ['2026-01-02 ' + gio + ':00:300 GMT+07:00 ERROR   [Module: Hiem] loi chi co o phien cuoi'] : []);
+rows = phienNen('10:00', false).concat(phienNen('10:10', false), phienNen('10:20', true)).map(makeRow);
+scan();
+check('loi noi bat xep theo do hiem: chu ky chi o phien cuoi len truoc chu ky co o moi phien', () => {
+  const d = L.lensState.data;
+  const ranked = L.rankGroupsByRarity(d.groups, d);
+  eq(ranked[0].module, 'Hiem', 'hiem len dau');
+  eq(ranked[0].sessionHits, 1, 'co o 1 phien');
+  eq(ranked[1].sessionHits, 3, 'nen co o 3 phien');
+  eq(ranked[1].sessionTotal, 3, 'tong phien');
+  const html = L.renderSummaryTab();
+  ok(html.indexOf('Hiem') < html.indexOf('loi nen lap lai'), 'tren panel cung vay');
+  ok(html.indexOf('có ở 3/3 phiên') >= 0, 'nhom nen mang nhan mo noi vi sao no khong duoc neu');
+});
+rows = fixture.build().map(makeRow);
+scan();
+
+// --- ticket và điểm mù
+rows = phienChetHost('10:00').concat(phienChetHost('10:10')).map(makeRow);
+scan();
+check('ticket co muc Ket luan chep dung dong ✗ va ?, khong co chu nguyen nhan', () => {
+  const ticket = L.buildTicketSummary(L.lensState.data);
+  const at = ticket.indexOf('### Kết luận');
+  ok(at >= 0, 'thieu muc');
+  const block = ticket.slice(at, ticket.indexOf('###', at + 5));
+  ok(block.indexOf('✗') >= 0 && block.indexOf('m.chet.io') >= 0, block);
+  ok(block.indexOf('cornerstone-portal-api/v1/home') >= 0, 'ticket phai mang ten API timeout (dong phu): ' + block);
+  ok(block.indexOf('✓') < 0, 'dong ✓ khong vao ticket');
+  ok(/nguyên nhân/i.test(block) === false, 'khong co chu nguyen nhan');
+});
+rows = ['2026-01-02 10:00:00:010 GMT+07:00 INFO    [Module: GiaLapDb] MomoDatabase init OK']
+  .concat(Array.from({ length: 25 }, (v, i) => dongReq('10:00:' + String(10 + i).padStart(2, '0') + ':000', 'https://api.demo.vn/call' + i)))
+  .map(makeRow);
+scan();
+check('diem mu "khong ghi response thanh cong" hien o khoi ket luan (?) va o ticket', () => {
+  const html = L.renderSummaryTab();
+  ok(html.indexOf('không ghi ResponsePayload') >= 0, 'panel');
+  ok(L.buildTicketSummary(L.lensState.data).indexOf('không ghi ResponsePayload') >= 0, 'ticket');
+});
+rows = fixture.build().map(makeRow);
+scan();
+
+// --- mốc phụ không được xé một lần mở app
+// Đo trên log production 8848 dòng (autoId=5963565): 11 lần mở app mà tool đếm 16 phiên. Trong một lần
+// chạy, "[PERF] SyncAppFeature, start" đến 20s sau "syncStartApp" (đúng bằng timeout HTTP — sync feature
+// chỉ chạy sau khi fetch features timeout), và có lần "syncStartApp" lặp lại 19 phút sau. Ngưỡng chùm 5s
+// vì thế xé lần chạy đó làm đôi, khối kết luận tính trên đuôi 35s/349 dòng thay vì cả lần chạy 57s/817.
+rows = [
+  '2026-01-02 10:00:00:010 GMT+07:00 INFO    [Module: FeatureDefaultInfo] MomoDatabase init OK in 13ms',
+  '2026-01-02 10:00:05:300 GMT+07:00 INFO     @@ appSync >> syncStartApp',
+  '2026-01-02 10:00:25:400 GMT+07:00 INFO    [Module: FeatureDefaultInfo] [PERF] SyncAppFeature, start',
+  '2026-01-02 10:19:00:000 GMT+07:00 INFO     @@ appSync >> syncStartApp',
+  '2026-01-02 10:19:01:000 GMT+07:00 INFO    [Module: ViDemo] van dang trong lan chay dau',
+  '2026-01-02 11:00:00:010 GMT+07:00 INFO    [Module: FeatureDefaultInfo] MomoDatabase init OK in 9ms',
+  '2026-01-02 11:00:01:300 GMT+07:00 INFO     @@ appSync >> syncStartApp',
+  '2026-01-02 11:00:01:400 GMT+07:00 INFO    [Module: FeatureDefaultInfo] [PERF] SyncAppFeature, start',
+].map(makeRow);
+scan();
+check('moc phu (syncStartApp, SyncAppFeature) den muon hay lap lai KHONG mo phien moi khi da co moc chinh', () => {
+  const d = L.lensState.data;
+  eq(d.sessionCount, 2, 'dung hai lan mo app');
+  eq(d.entries[2].session, 1, 'SyncAppFeature den sau 20s van thuoc phien 1');
+  eq(d.entries[3].session, 1, 'syncStartApp lap lai 19 phut sau van thuoc phien 1');
+  eq(d.entries[5].session, 2, 'MomoDatabase init OK moi mo phien 2');
+  eq(L.feedbackSession(d).lineCount, 3, 'phien gui feedback la ca lan chay thu hai');
+});
+// Log không có mốc chính (bản app khác không ghi MomoDatabase init OK): mốc phụ vẫn mở phiên như cũ.
+rows = [
+  '2026-01-02 10:00:00:010 GMT+07:00 INFO     @@ appSync >> syncStartApp',
+  '2026-01-02 10:00:00:400 GMT+07:00 INFO    [Module: FeatureDefaultInfo] [PERF] SyncAppFeature, start',
+  '2026-01-02 11:00:00:010 GMT+07:00 INFO     @@ appSync >> syncStartApp',
+  '2026-01-02 11:00:00:400 GMT+07:00 INFO    [Module: FeatureDefaultInfo] [PERF] SyncAppFeature, start',
+].map(makeRow);
+scan();
+check('khong co moc chinh thi moc phu van mo phien', () => {
+  eq(L.lensState.data.sessionCount, 2, 'hai lan mo app theo moc phu');
+});
+rows = fixture.build().map(makeRow);
+scan();
+
+// --- dòng đầu khối kết luận: nói cho người mới, và là nút
+rows = phienChetHost('10:00').concat(phienChetHost('10:10')).map(makeRow);
+scan();
+check('dong dau khoi ket luan goi la "lan mo app cuoi", re chuot chi len minimap, bam thi loc + phong to', () => {
+  const html = L.renderSummaryTab();
+  const head = (html.match(/<div class="fll-verdict-h"[^>]*>/) || [''])[0];
+  ok(head.indexOf('data-act="focusSession"') >= 0, 'phai la nut: ' + head);
+  ok(head.indexOf('data-aim="') >= 0, 'phai co data-aim de re chuot chi len minimap');
+  ok(head.indexOf('data-tip="') >= 0 && head.indexOf('một lần mở app') >= 0, 'tooltip giai thich chu "phien"');
+  const block = html.slice(html.indexOf('fll-verdict-h'), html.indexOf('fll-vl'));
+  ok(block.indexOf('Lần mở app cuối') >= 0, 'khong dung chu "phien" tran: ' + block.slice(0, 200));
+  ok(block.indexOf('lúc user gửi feedback') >= 0, 'noi ro vi sao la lan nay');
+});
+check('focusSession: loc vao lan mo app do va phong minimap vao dung khoang cua no', () => {
+  const d = L.lensState.data;
+  const session = L.feedbackSession(d);
+  L.focusSession(session.index);
+  eq(L.lensState.filter.session, session.index, 'da loc theo phien');
+  ok(L.lensState.mapZoom && L.lensState.mapZoom.from === session.startTs && L.lensState.mapZoom.to === session.endTs,
+    'minimap phong dung khoang cua phien: ' + JSON.stringify(L.lensState.mapZoom));
+  // Bấm lần nữa không chồng thêm nấc phóng to.
+  L.focusSession(session.index);
+  eq(L.lensState.mapZoomStack.length, 1, 'chi mot nac phong to du bam hai lan');
+  L.lensState.mapZoom = null; L.lensState.mapZoomStack = [];
+  L.lensState.filter.session = null; L.applyFilter(false);
+});
+rows = fixture.build().map(makeRow);
+scan();
+
+// --- bằng chứng của mọi dòng ✗ phải bấm được; "đổi giữa log" theo thời gian; link tới mục
+// Bug thật (người dùng bắt trên log production): "1 lỗi miniapp tự báo" và "Đổi giữa log" hiện "1 dòng" mà bấm
+// không đi đâu — phép kiểm gom bằng `row.lines` trong khi dữ liệu 02m/02i gọi là `indices`, ra [undefined].
+// Và "Bản app 5.15.0 → 5.13.1" ngược chiều: danh sách xếp theo số lần, còn mũi tên phải theo thời gian.
+rows = [
+  '2026-01-02 10:00:00:010 GMT+07:00 INFO    [Module: GiaLapDb] MomoDatabase init OK',
+  dongMay('10:00:01:000', '{"appCode":"5.13.1","appVer":51310,"deviceName":"Oppo A60","deviceOS":"android"}', 'CPH2631'),
+  dongMay('10:00:02:000', '{"appCode":"5.15.0","appVer":51500,"deviceName":"Oppo A60","deviceOS":"android"}', 'CPH2631'),
+  dongMay('10:00:03:000', '{"appCode":"5.15.0","appVer":51500,"deviceName":"Oppo A60","deviceOS":"android"}', 'CPH2631'),
+  '2026-01-02 10:00:30:000 GMT+07:00 WARNING [Module: MiniAppErrorContext] Add error context key: u1 {errorMiniAppId=vn.demo.rap_phim, miniAppVersion=4042, errorCode=223, errorMessage=Loi demo, errorStack=',
+].map(makeRow);
+scan();
+check('miniapp-error va app-changed mang dung chi so dong, bam duoc', () => {
+  const byId = (id) => L.lensState.data.checks.results.find((x) => x.id === id);
+  const ma = byId('miniapp-error');
+  eq(ma.lines.length, 1, 'mot dong loi miniapp');
+  ok(Number.isInteger(ma.lines[0]), 'chi so dong la so: ' + JSON.stringify(ma.lines));
+  const ac = byId('app-changed');
+  eq(ac.lines.length, 3, 'ba dong request mang app_code');
+  ok(ac.lines.every(Number.isInteger), 'chi so dong la so: ' + JSON.stringify(ac.lines));
+  const html = L.renderSummaryTab();
+  ok(/fll-vl fail" data-lines="\d+(,\d+)*"[^>]*>[^<]*<i>[^<]*<\/i><span>1 lỗi miniapp/.test(html), 'dong miniapp co data-lines that');
+});
+check('"doi giua log" ghi theo thu tu thoi gian, khong theo so lan', () => {
+  const ac = L.lensState.data.checks.results.find((x) => x.id === 'app-changed');
+  ok(ac.text.indexOf('5.13.1 → 5.15.0') >= 0, 'phai la 5.13.1 → 5.15.0: ' + ac.text);
+});
+check('dong ✗ co muc rieng thi mang link "mục ›" mo dung muc do', () => {
+  const byId = (id) => L.lensState.data.checks.results.find((x) => x.id === id);
+  eq(byId('app-changed').section, 'sum:Máy & môi trường', 'ban app -> muc May & moi truong');
+  eq(byId('miniapp-error').section, 'iss:Lỗi miniapp báo về', 'loi miniapp -> muc o tab Van de');
+  const html = L.renderSummaryTab();
+  ok(html.indexOf('data-act="gotoSection" data-value="sum:Máy &amp; môi trường"') >= 0, 'link muc tren dong app-changed');
+});
+rows = fixture.build().map(makeRow);
+scan();
+
+/* ------------------------------------------------------- ngày trên mốc giờ */
+
+// Bug thật: một log production trải 12 ngày (11 lần mở app, 04/09 → 16/09) mà mọi mốc trên panel chỉ
+// ghi HH:mm:ss — "Lỗi nổi bật 20:30:16 → 20:05:37" đọc như đi ngược thời gian, và người đọc tưởng cả
+// log nằm trong một ngày. Luật: log MỘT ngày giữ nguyên chuỗi cũ (ba log thật dài 234–572s là chuẩn,
+// ép dd/MM lên mọi mốc là tốn 6 ký tự mỗi hàng của panel 480px); log NHIỀU ngày thì mọi mốc mang ngày.
+rows = fixture.build().map(makeRow);
+scan();
+check('log mot ngay: formatClock giu nguyen HH:mm:ss, dayCount = 1', () => {
+  const d = L.lensState.data;
+  eq(d.dayCount, 1, 'so ngay lich');
+  eq(d.multiDay, false, 'khong phai log nhieu ngay');
+  eq(L.formatClock(d.firstTs), '10:00:00', 'chuoi cu khong doi');
+  eq(L.formatClock(0), '--:--:--', 'khong co gio');
+});
+check('formatStamp luon ra du ngay-thang-nam gio-phut-giay.mili, ke ca log mot ngay', () => {
+  const d = L.lensState.data;
+  eq(L.formatStamp(d.firstTs), '02/01/2026 10:00:00.010', 'moc dau fixture');
+  eq(L.formatStamp(0), '', 'khong co gio thi rong');
+});
+check('phu de panel noi ra NGAY ngay tu dau, ke ca log mot ngay', () => {
+  const sub = L.formatHeaderSubtitle(L.lensState.data);
+  ok(sub.indexOf('02/01/2026 · ') === 0, 'phai mo dau bang ngay: ' + sub);
+  ok(sub.indexOf(' dòng · ') > 0, 'van giu phan dem cu');
+});
+check('formatDuration hoc them don vi ngay', () => {
+  eq(L.formatDuration(14182000), '3h56m', 'duoi mot ngay khong doi');
+  eq(L.formatDuration(24 * 3600000 + 3 * 3600000 + 5 * 60000), '1d03h', 'hon mot ngay');
+  eq(L.formatDuration(11 * 24 * 3600000 + 13 * 3600000), '11d13h', 'nhieu ngay');
+});
+check('moc gio trong hang mang tooltip la moc day du', () => {
+  const html = L.renderIssuesTab();
+  const group = L.lensState.data.groups[0];
+  ok(html.indexOf('data-tip="' + L.formatStamp(group.firstTs)) >= 0,
+    'khong thay tooltip mang moc day du cua nhom loi dau tien');
+});
+
+// Log hai ngày: fixture (02/01) + một lần mở app khác vào 03/01, cách nhau một đêm.
+const dongNgayHai = [
+  '2026-01-03 08:15:00:000 GMT+07:00 INFO    [Module: GiaLapDb] MomoDatabase init OK',
+  '2026-01-03 08:15:01:000 GMT+07:00 INFO    [Module: MoMoTracker] event: auto_screen_navigated | params: {app_id=vn.gia.lap, screen_name=ManHinhNgayHai, pre_screen_name=null, action=push}',
+  '2026-01-03 08:15:02:000 GMT+07:00 ERROR   [Module: NgayHai] loi chi co o ngay hai',
+];
+rows = fixture.build().concat(dongNgayHai).map(makeRow);
+scan();
+renderAll('log hai ngay');
+check('log hai ngay: dayCount = 2, moi moc gio mang dd/MM', () => {
+  const d = L.lensState.data;
+  eq(d.dayCount, 2, 'so ngay lich');
+  eq(d.multiDay, true, 'la log nhieu ngay');
+  eq(L.formatClock(d.firstTs), '02/01 10:00:00', 'moc dau mang ngay');
+  eq(L.formatClock(d.lastTs), '03/01 08:15:02', 'moc cuoi mang ngay');
+});
+check('log hai ngay: phu de ghi khoang ngay va so ngay', () => {
+  const sub = L.formatHeaderSubtitle(L.lensState.data);
+  ok(sub.indexOf('02/01 → 03/01/2026 (2 ngày) · ') === 0, 'phu de: ' + sub);
+});
+check('log hai ngay: tab Dien bien chen hang dau ngay moi khi sang ngay khac', () => {
+  L.resetTabUiState();
+  const html = L.renderTimelineList();
+  const heads = html.match(/fll-tl-day/g) || [];
+  eq(heads.length, 2, 'hai ngay = hai hang dau ngay');
+  ok(html.indexOf('02/01/2026') >= 0 && html.indexOf('03/01/2026') >= 0, 'hang dau ngay ghi du ngay/thang/nam');
+});
+check('log mot ngay: tab Dien bien KHONG chen hang dau ngay', () => {
+  rows = fixture.build().map(makeRow);
+  scan();
+  L.resetTabUiState();
+  ok((L.renderTimelineList().match(/fll-tl-day/g) || []).length === 0, 'khong duoc co hang dau ngay');
+  rows = fixture.build().concat(dongNgayHai).map(makeRow);
+  scan();
+});
+check('thuoc ngay tren minimap: moi ngay lich mot doan ti le theo thoi gian, chi khi nhieu ngay', () => {
+  const d = L.lensState.data;
+  const html = L.renderDayRuler({ from: d.firstTs, to: d.lastTs });
+  const segs = html.match(/fll-mapday/g) || [];
+  eq(segs.length, 2, 'hai ngay = hai doan');
+  ok(html.indexOf('02/01') >= 0 && html.indexOf('03/01') >= 0, 'nhan dd/MM');
+  // Phóng to vào đúng một ngày thì thước chỉ còn một đoạn — vẫn mang tên ngày đó.
+  const zoomed = L.renderDayRuler({ from: d.firstTs, to: d.firstTs + 1000 });
+  eq((zoomed.match(/fll-mapday/g) || []).length, 1, 'phong vao mot ngay');
+});
+check('thuoc ngay: log mot ngay thi rong', () => {
+  rows = fixture.build().map(makeRow);
+  scan();
+  const d = L.lensState.data;
+  eq(L.renderDayRuler({ from: d.firstTs, to: d.lastTs }), '', 'khong ve gi');
+  rows = fixture.build().concat(dongNgayHai).map(makeRow);
+  scan();
+});
+// Bug thật: runChecks chạy trong attachInsights, TRƯỚC khi scanLog gán lensState.data, nên formatClock đọc
+// cờ multiDay của log cũ — dòng ✗ trên log hai ngày in "07:35:24" không có ngày.
+check('moc gio trong dong ket luan mang ngay khi log nhieu ngay', () => {
+  L.lensState.data = null;
+  rows = phienChetHost('10:00').concat(phienChetHost('10:10').map((t) => t.replace('2026-01-02', '2026-01-03'))).map(makeRow);
+  scan();
+  const r = L.lensState.data.checks.results.find((x) => x.id === 'pending-at-shot');
+  ok(r.text.indexOf('03/01 10:10:10') >= 0, 'phai co ngay: ' + r.text);
+  rows = fixture.build().concat(dongNgayHai).map(makeRow);
+  scan();
+});
+check('ticket cua log nhieu ngay mo dau bang dong "Log trai N ngay"', () => {
+  const ticket = L.buildTicketSummary(L.lensState.data);
+  ok(ticket.indexOf('Log trải 2 ngày (02/01 → 03/01/2026)') >= 0, 'thieu dong khai so ngay:\n' + ticket.slice(0, 400));
+  ok(ticket.indexOf('03/01 08:15:02') >= 0, 'moc "gui luc" phai mang ngay');
 });
 
 // log rỗng

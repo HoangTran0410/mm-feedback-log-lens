@@ -80,7 +80,8 @@ const PANEL_CSS = [
   /* Đo đếm trên panel 480px: với gap 3px + padding ngang 7px, bảy tab cần 507px trong khi chỗ chỉ có
      478px — tab cuối ("Diễn biến") bị cắt mất chữ mà không có dấu hiệu gì là còn cuộn được.
      Gap 2px + padding 5px lại còn 473px. overflow-x vẫn giữ cho trường hợp kéo panel hẹp hơn. */
-  '.fll-tabs{display:flex;gap:2px;padding:10px 12px 0;flex:0 0 auto;overflow-x:auto;scrollbar-width:none}',
+  // Thanh tab nằm DƯỚI minimap, ngay trên thân: padding trên nhỏ vì dòng nhãn minimap đã cách sẵn.
+  '.fll-tabs{display:flex;gap:2px;padding:4px 12px 0;flex:0 0 auto;overflow-x:auto;scrollbar-width:none}',
   '.fll-tabs::-webkit-scrollbar{display:none}',
   '.fll-tab{flex:1 0 auto;padding:8px 5px 10px;border-bottom:2px solid transparent;color:var(--mut);font-size:12.5px;',
   'font-weight:600;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px;',
@@ -94,7 +95,8 @@ const PANEL_CSS = [
   '.fll-tab.on .fll-bdg.err{background:var(--err);color:#fff}',
 
   /* ---------- thanh bộ lọc thường trú ---------- */
-  '.fll-bar{display:flex;flex-wrap:wrap;align-items:center;gap:7px;margin:10px 16px 0;padding:8px 11px;',
+  // margin dưới 4px + margin trên 10px của minimap = 14px: thanh bộ lọc từng dính sát minimap.
+  '.fll-bar{display:flex;flex-wrap:wrap;align-items:center;gap:7px;margin:0 16px 4px;padding:8px 11px;',
   'border:1px solid rgba(255,46,136,.3);background:rgba(255,46,136,.05);border-radius:10px;flex:0 0 auto}',
   '.fll-bar[hidden]{display:none}',
   '.fll-bar-t{font-size:11px;font-weight:700;color:var(--acc);letter-spacing:.5px;text-transform:uppercase}',
@@ -123,7 +125,19 @@ const PANEL_CSS = [
   '.fll-tab.on .fll-bdg.act{background:var(--acc);color:#fff}',
 
   /* ---------- minimap mật độ log theo thời gian ---------- */
-  '.fll-map{position:relative;height:36px;margin:12px 16px 0;padding:0 2px;border:1px solid var(--line);',
+  // Thước ngày trên minimap: chỉ có nội dung khi log nhiều ngày, rỗng thì không chiếm chỗ (:empty).
+  '.fll-mapdays{display:flex;margin:10px 16px 0;height:14px;line-height:14px;font-size:10px;overflow:hidden;',
+  'border-radius:4px 4px 0 0}',
+  '.fll-mapdays:empty{display:none}',
+  '.fll-mapdays + .fll-map{margin-top:0;border-top-left-radius:0;border-top-right-radius:0}',
+  '.fll-mapday{flex:none;box-sizing:border-box;overflow:hidden;white-space:nowrap;text-align:center;',
+  'color:var(--mut);background:rgba(255,255,255,.04);border-left:1px solid var(--line)}',
+  '.fll-mapday.alt{background:rgba(255,255,255,.09)}',
+  '.fll-mapday:first-child{border-left:0}',
+  // Hàng đầu ngày trong tab Diễn biến.
+  '.fll-tl-day{margin:10px 0 4px;font-size:11px;font-weight:600;color:var(--mut);letter-spacing:.02em}',
+  '.fll-tl-day:first-child{margin-top:0}',
+  '.fll-map{position:relative;height:36px;margin:10px 16px 0;padding:0 2px;border:1px solid var(--line);',
   'border-radius:8px;background:linear-gradient(180deg,#120f19,#191522);display:flex;align-items:flex-end;',
   'overflow:hidden;cursor:crosshair;flex:0 0 auto}',
   '.fll-map i{flex:1;min-width:1px;display:block;transition:.1s}',
@@ -168,6 +182,10 @@ const PANEL_CSS = [
   '.fll-maplbl{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:5px 17px 0;',
   'min-height:18.5px;font-size:10.5px;',
   'color:var(--mut);font-variant-numeric:tabular-nums;flex:0 0 auto}',
+  // Hai đầu KHÔNG được gãy dòng: log nhiều ngày thì mốc dài thêm 6 ký tự ("09/09 09:12:00") và từng gãy
+  // thành hai hàng, đẩy cả phần dưới xuống. Chữ giữa nhường chỗ (cắt bằng dấu …) chứ không phải hai đầu.
+  '.fll-maplbl > span{white-space:nowrap}',
+  '.fll-maplbl > .fll-maptext{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;text-align:center}',
 
   /* ---------- thân panel ---------- */
   '.fll-body{flex:1;overflow-y:auto;overflow-x:hidden;padding:var(--pad-y,14px) var(--pad-x,16px) 18px}',
@@ -188,13 +206,37 @@ const PANEL_CSS = [
   /* ---------- khối lấy nét theo feedback ----------
      Cố ý KHÔNG tô hồng: thanh bộ lọc phía trên đã là màu accent rồi. Để ba khối hồng chồng nhau
      thì accent mất hết ý nghĩa, không còn gì nổi bật hơn gì. */
-  '.fll-focus{border:1px solid var(--line);background:var(--bg2);border-radius:12px;padding:12px 13px;',
-  'margin-bottom:14px}',
-  '.fll-focus-t{font-size:14px;line-height:1.5}',
-  '.fll-focus-t b{font-weight:700;color:var(--acc)}',
+  /* Khối kết luận: mục đầu tiên của Tổng quan. Nền trung tính như khối lấy nét — accent vẫn chỉ dành cho
+     thanh bộ lọc; dấu ✗ đỏ, ✓ xanh là đủ phân biệt. */
+  '.fll-verdict{border:1px solid var(--line);background:var(--bg2);border-radius:12px;padding:12px 13px;margin-bottom:10px}',
+  '.fll-verdict-h{font-size:12px;color:var(--mut);margin:-6px -6px 4px;padding:6px;border-radius:8px;line-height:1.5;cursor:pointer}',
+  '.fll-verdict-h:hover{background:var(--bg3)}',
+  '.fll-verdict-go{float:right;font-style:normal;font-size:11px;color:var(--acc);margin-left:8px}',
+  '.fll-verdict-h span{text-transform:uppercase;letter-spacing:.04em;font-weight:600;font-size:10.5px}',
+  '.fll-verdict-h b{color:var(--txt);font-weight:600}',
+  '.fll-vl{display:flex;gap:8px;align-items:flex-start;padding:5px 4px;margin:0 -4px;font-size:13px;line-height:1.5;border-radius:8px}',
+  '.fll-vl[data-lines]{cursor:pointer}',
+  '.fll-vl[data-lines]:hover{background:var(--bg3)}',
+  '.fll-vl i{flex:none;width:16px;text-align:center;font-style:normal;font-weight:700;line-height:1.5}',
+  '.fll-vl.fail i{color:var(--err)}',
+  '.fll-vl.ok i{color:var(--ok)}',
+  '.fll-vl.unknown i,.fll-vl.more{color:var(--mut)}',
+  '.fll-vl.ok span{color:var(--mut)}',
+  '.fll-vl span{flex:1 1 auto;min-width:0}',
+  '.fll-vl em{flex:none;font-style:normal;font-size:11px;color:var(--mut);white-space:nowrap;padding-top:2px}',
+  '.fll-vl-go{color:var(--acc);font-size:11px;white-space:nowrap;cursor:pointer;margin-left:2px}',
+  '.fll-vl-d{font-size:11.5px;color:var(--mut);margin-top:2px;font-family:var(--mono);word-break:break-all}',
+  '.fll-vl-go:hover{text-decoration:underline}',
+  '.fll-verdict-scope{font-size:11px;color:var(--mut);margin-top:6px}',
+  '.fll-verdict-act{margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}',
+  '.fll-verdict-act .fll-focus-d{margin:0 0 8px}',
+  '.fll-detail-h{font-size:10.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--mut);margin:16px 0 8px}',
+  // Tiêu đề phụ trong mục (danh sách giá trị đổi, miniapp đổi bản): là thông tin, không phải hướng dẫn.
+  '.fll-subh{font-size:12px;line-height:1.55;color:var(--mut);margin:10px 0 4px}',
+  // .fll-focus-d: dòng "tính năng · màn · miniapp" lúc gửi, nay nằm trong khối kết luận. Khối .fll-focus
+  // riêng đã bỏ — hai khối nền giống nhau chồng lên nhau đọc ra là thừa.
   '.fll-focus-d{font-size:12px;color:var(--mut);margin-top:4px;font-family:var(--mono);',
   'overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
-  '.fll-focus-hint{font-size:12px;color:var(--mut);margin:11px 0 7px}',
 
   /* ---------- bảng thời lượng ---------- */
   '.fll-slow{position:relative;display:flex;align-items:center;gap:10px;padding:8px 12px;border-radius:8px;',
@@ -425,6 +467,7 @@ const PANEL_CSS = [
   'background:rgba(61,220,151,.14);color:var(--ok);font-variant-numeric:tabular-nums}',
   '.fll-st.bad{background:rgba(255,95,109,.16);color:var(--err)}',
   '.fll-st.wait{background:rgba(255,182,72,.16);color:var(--warn)}',
+  '.fll-st.dim{background:rgba(255,255,255,.05);color:var(--mut)}',
   '.fll-path{flex:1;min-width:0;font-family:var(--mono);font-size:12.5px;overflow:hidden;text-overflow:ellipsis;',
   'white-space:nowrap;direction:rtl}',
   '.fll-dur{font-size:11px;color:var(--mut);font-variant-numeric:tabular-nums;flex:0 0 auto}',

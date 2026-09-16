@@ -32,6 +32,36 @@ function buildBuckets(count) {
   return buckets;
 }
 
+// Thước ngày trên minimap, chỉ khi log trải nhiều ngày: mỗi ngày lịch một đoạn tỉ lệ theo thời gian
+// trong đúng khoảng minimap đang vẽ (nên phóng to vào một ngày thì còn một đoạn). Nhãn dd/MM chỉ ghi khi
+// đoạn đủ rộng — 12 ngày trên 448px là ~37px/ngày, nhãn 5 ký tự cỡ 10px vừa; log 30 ngày thì nhãn
+// bỏ bớt nhưng vạch chia vẫn còn. Trả về chuỗi rỗng cho log một ngày: dải 36px của minimap không có
+// chỗ cho chữ, và một ngày thì không có gì để chia.
+const DAY_RULER_MIN_LABEL_PX = 30;
+const DAY_RULER_WIDTH_PX = 448;
+
+function renderDayRuler(bounds) {
+  const data = lensState.data;
+  if (!data || !data.multiDay || !bounds || bounds.to <= bounds.from) return '';
+  const span = bounds.to - bounds.from;
+  const firstDay = dayKeyOf(bounds.from);
+  const lastDay = dayKeyOf(bounds.to);
+  const parts = [];
+  for (let day = firstDay; day <= lastDay; day += 1) {
+    // Biên ngày tính ngược từ khoá ngày: 00:00 GMT+7 của ngày đó, kẹp vào khoảng đang vẽ.
+    const dayStart = day * 86400000 - LOG_TZ_OFFSET_MS;
+    const from = Math.max(bounds.from, dayStart);
+    const to = Math.min(bounds.to, dayStart + 86400000);
+    if (to <= from) continue;
+    const width = ((to - from) / span) * 100;
+    const label = (width / 100) * DAY_RULER_WIDTH_PX >= DAY_RULER_MIN_LABEL_PX
+      ? formatDate(from).slice(0, 5) : '';
+    parts.push('<span class="fll-mapday' + ((day - firstDay) % 2 ? ' alt' : '') + '" style="width:' +
+      width.toFixed(3) + '%" data-tip="' + escapeHtml(formatDayLabel(from)) + '">' + label + '</span>');
+  }
+  return parts.join('');
+}
+
 function renderMinimap() {
   const buckets = buildBuckets(MINIMAP_BUCKETS);
   const peak = Math.max(1, ...buckets.map((bucket) => bucket.total));
@@ -61,11 +91,12 @@ function renderMinimap() {
   lensState.el.shadeLeft = lensState.el.map.querySelector('.fll-shade-l');
   lensState.el.shadeRight = lensState.el.map.querySelector('.fll-shade-r');
   const bounds = minimapBounds();
+  if (lensState.el.mapDays) lensState.el.mapDays.innerHTML = renderDayRuler(bounds);
   lensState.el.mapLabel.innerHTML =
-    '<span>' + formatClock(bounds.from) + '</span>' +
+    '<span data-tip="' + formatStamp(bounds.from) + '">' + formatClock(bounds.from) + '</span>' +
     '<span class="fll-maptext"></span>' +
     (lensState.mapZoom
-      ? '<span class="fll-maprow">' + formatClock(bounds.to) +
+      ? '<span class="fll-maprow" data-tip="' + formatStamp(bounds.to) + '">' + formatClock(bounds.to) +
         '<button class="fll-mapzoom on" data-act="mapZoomOut" data-tip="Lùi một nấc phóng to' +
         (lensState.mapZoomStack.length > 1
           ? ' — còn ' + (lensState.mapZoomStack.length - 1) + ' nấc nữa mới về cả log'
@@ -76,7 +107,7 @@ function renderMinimap() {
           ? '<button class="fll-mapzoom" data-act="mapZoomReset" data-tip="Xoá cả ' +
             lensState.mapZoomStack.length + ' nấc phóng to, về thẳng toàn bộ log">&#10005;</button>'
           : '') + '</span>'
-      : '<span>' + formatClock(bounds.to) + '</span>');
+      : '<span data-tip="' + formatStamp(bounds.to) + '">' + formatClock(bounds.to) + '</span>');
   lensState.el.map.classList.toggle('fll-map-zoomed', !!lensState.mapZoom);
   lensState.el.mapText = lensState.el.mapLabel.querySelector('.fll-maptext');
   updateMinimapRange();

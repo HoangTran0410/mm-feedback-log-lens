@@ -34,10 +34,13 @@ Phím tắt: `Alt+L` mở lại panel đã đóng, `n` / `p` đi tới lui giữ
 
 Ảnh chụp trên log **bịa** do `test/demo-log.js` sinh ra.
 
-Mọi mục đều thu sẵn, badge nói trong đó có gì. Khối trên cùng lấy nét vào mấy giây cuối trước lúc user
-bấm gửi feedback — chỗ vấn đề gần như luôn nằm.
+Panel mở đầu bằng **kết luận** trên phiên user gửi feedback: mỗi dòng ✗ là một điều quan sát được kèm
+bằng chứng bấm vào là tới (host nào không trả lời trong khi host khác trả lời, API widget của home có timeout
+không, config có phải đi đường dự phòng, có crash không…), dòng ? là thứ log này không trả lời được, và
+mọi ✓ gộp thành một dòng để loại trừ. Mọi thứ khác nằm dưới "Chi tiết", thu sẵn, badge nói trong đó
+có gì. Log trải nhiều ngày thì mọi mốc giờ mang ngày, minimap có thước ngày.
 
-<img src="docs/tong-quan.png" width="480" alt="Panel với các thẻ thống kê và những mục đang thu gọn">
+<img src="docs/tong-quan.png" width="480" alt="Panel với khối kết luận ở đầu, dưới là thẻ thống kê và những mục đang thu gọn">
 
 Rê chuột lên một hàng bất kỳ thì có mũi tên chỉ lên đúng vị trí của nó trên minimap, kèm vạch đánh dấu
 mọi dòng mà hàng đó đại diện — thấy ngay chúng rải đều hay dồn vào một chỗ.
@@ -61,9 +64,10 @@ thật sự có mấy loại lỗi khác nhau, máy đó lúc ấy chạy với 
 
 Hai thứ hay dùng nhất khi đã tìm ra vấn đề:
 
-- **Copy tóm tắt cho ticket** — ra một khối markdown dán thẳng vào Jira: máy và bản app, các nhóm lỗi
-  kèm giờ, call HTTP bất thường, các bước cuối trước lúc gửi feedback, và cả một mục nói rõ những gì
-  log này **không** trả lời được. Khối đó cố ý chỉ liệt kê sự kiện có giờ, không xếp hạng nguyên nhân.
+- **Copy tóm tắt cho ticket** — ra một khối markdown dán thẳng vào Jira: máy và bản app, các dòng
+  kết luận ✗ / ?, các nhóm lỗi kèm giờ, call HTTP bất thường, các bước cuối trước lúc gửi feedback, và
+  cả một mục nói rõ những gì log này **không** trả lời được. Khối đó cố ý chỉ liệt kê điều quan sát
+  được kèm giờ, không xếp hạng nguyên nhân.
 - **Copy link** — permalink mang theo bộ lọc, tab đang mở và dòng đang đứng, nên người nhận mở ra thấy
   đúng lát cắt đó chứ không phải cả log.
 

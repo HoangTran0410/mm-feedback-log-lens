@@ -59,7 +59,14 @@ function boot(sessionIndex) {
   line('INFO', '[Module: CoSoDuLieuDemo] [PERF] SyncAppFeature, start', 382);
   line('INFO', '@@SdkProvider ::1. All 3 SDK providers registered');
   line('INFO', '@@DynamicConfig :: DynamicConfigManager initialized');
+  // Mỗi lần mở app khai máy đúng một dòng như log thật (đơn vị MB); bộ nhớ trống vơi dần qua từng phiên.
+  line('INFO', '[Module: DeviceInfo] Performance info: low-end || ram: 7573 || freeStorage: ' +
+    (137564 - sessionIndex * 812) + ' || totalStorage: 230147 ');
   line('INFO', '@@DynamicConfig :: Fetching config for appId: vn.demo.nentang');
+  line('INFO', '@@DynamicConfig :: Attempting to fetch https://cau-hinh.demo/v1/configs/vn.demo.nentang' +
+    '?appVersionCode=51500&os=android&osVersion=28&devicePerformance=low-end from endpoint 1');
+  line('INFO', '[Module: DeviceProfileManager] DeviceProfileManager >> devicePerformance v2 >> ' +
+    'devicePerformance: low-end >> devicePerformanceV2: mid-end');
   line('INFO', '@@DynamicConfig :: responseBody: {"response_info":{"error_message":"Successfully retrieved ' +
     'configurations","error_code":200},"items":{"main_setting":{"keyName":"main_setting","masterConfigData":' +
     '{"owner":"DemoTeam"},"value":{"so_lan_thu_lai":3,"cho_toi_da_ms":8000,"bat_che_do_moi":true}}}}');
@@ -267,6 +274,37 @@ function build() {
     '{"enable":true,"handledRate":1.0,"unhandledRate":1.0,"anrRate":1.0,"enableANR":true,"ignoreList":[],' +
     '"tracesSampleRate":0.05,"enableAutoSessionTracking":true,"sessionTrackingIntervalMillis":15000}');
   browse(38);
+  // Một lần mở app nữa vào SÁNG HÔM SAU: log feedback thật có thể trải nhiều ngày (một log production
+  // đi 12 ngày, 11 lần mở app), và đó là lúc panel phải in ngày lên mọi mốc, chia ngày trên minimap,
+  // chèn hàng đầu ngày ở Diễn biến. Demo một ngày thì không chụp được mấy thứ đó.
+  line('INFO', '[Module: NhanRoiDemo] người dùng tắt app, mai mở lại', 22 * 3600000 + 1234567);
+  boot(3);
+  // Phiên gửi feedback bị "chết theo host" y như log thật: hai host không bao giờ trả lời, host khác vẫn
+  // trả lời (api.demo trong browse()), config phải qua endpoint dự phòng — để khối kết luận có ✗ để chụp.
+  line('INFO', '@@DynamicConfig :: All attempts failed for endpoint 1: Failed to fetch config: ' +
+    'io.ktor.client.plugins.HttpRequestTimeoutException', 3000);
+  line('INFO', '@@DynamicConfig :: Attempting to fetch https://cau-hinh-du-phong.demo/v1/configs/vn.demo.nentang' +
+    '?appVersionCode=51500&os=android&osVersion=28&devicePerformance=low-end from endpoint 2');
+  line('INFO', '@@DynamicConfig :: Successfully fetched from endpoint 2', 400);
+  line('WARNING', '[Module: HTTP] [Method: POST] [URL: https://m.chet.demo/cornerstone-portal-api/v1/home] ' +
+    '[RequestPayload: --encrypted: false --body: {"appCode":"5.15.0"} --header: {"device_os":"ANDROID"}]');
+  line('WARNING', '[Module: HTTP] [Method: POST] [URL: https://m.chet.demo/hydra-noti-xbanner-app/v1/xbanner/get] ' +
+    '[RequestPayload: --encrypted: false --body: {"appCode":"5.15.0"} --header: {"device_os":"ANDROID"}]', 2000);
+  browse(10);
+  // User chụp màn gửi feedback khi hai request trên còn treo — đúng hình dạng log thật (chụp 09:32:32, các
+  // request timeout lúc 09:32:43).
+  tracker('feature_app_platform', 'action=user_screenshot, app_id=vn.demo.nentang, feature_code=tabbar_home, screen_name=Home', 300);
+  line('ERROR', '[Module: HTTP] [Method: POST] [URL: https://m.chet.demo/cornerstone-portal-api/v1/home] ' +
+    '[ResponsePayload: --error: Request timeout has expired [url=https://m.chet.demo/cornerstone-portal-api/v1/home, ' +
+    'request_timeout=20000 ms]]', 12000);
+  line('ERROR', '[Method: CORNERSTONE] get cornerstone server failed === java.lang.Throwable: ' +
+    'io.ktor.client.plugins.HttpRequestTimeoutException');
+  line('ERROR', '[Module: HTTP] [Method: POST] [URL: https://m.chet.demo/hydra-noti-xbanner-app/v1/xbanner/get] ' +
+    '[ResponsePayload: --error: Request timeout has expired [url=https://m.chet.demo/hydra-noti-xbanner-app/v1/xbanner/get, ' +
+    'request_timeout=20000 ms]]', 2000);
+  line('ERROR', '[Module: NotificationRepository] Request timeout has expired ' +
+    '[url=https://m.chet.demo/hydra/v3/user/noti, request_timeout=20000 ms]', 500);
+  browse(14);
   return lines.slice();
 }
 

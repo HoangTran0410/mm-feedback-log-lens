@@ -245,15 +245,44 @@ function switchTab(tabId) {
   renderTab();
 }
 
-function refreshHeader() {
-  const data = lensState.data;
+// Ngày đứng ĐẦU phụ đề, kể cả log một ngày: người đọc từng nhìn một log 12 ngày mà tưởng là một ngày
+// vì không chỗ nào trên panel ghi ngày. Log nhiều ngày ghi cả khoảng lẫn số ngày.
+function formatHeaderSubtitle(data) {
   // Phải trừ phần "app xuống nền" y hệt thẻ thống kê ở Tổng quan. Đo trên log thật 9363 dòng: phụ đề
   // ghi 34 trong khi thẻ ghi 28 — hai con số cho cùng một thứ, người đọc không biết tin cái nào.
   const gaps = data.gaps.filter((gap) => gap.cause !== 'background');
   const background = data.gaps.length - gaps.length;
-  lensState.el.sub.textContent = data.entries.length + ' dòng · ' + data.sessionCount + ' phiên · ' +
+  const days = !data.firstTs ? ''
+    : data.multiDay
+      ? formatDate(data.firstTs).slice(0, 5) + ' → ' + formatDate(data.lastTs) + ' (' + data.dayCount + ' ngày) · '
+      : formatDate(data.firstTs) + ' · ';
+  return days + data.entries.length + ' dòng · ' + data.sessionCount + ' phiên · ' +
     data.levels.ERROR + ' lỗi · ' + gaps.length + ' khoảng lặng' +
     (background ? ' · ' + background + ' lần xuống nền' : '');
+}
+
+// Dòng đầu khối kết luận bấm vào: lọc theo lần mở app đó VÀ phóng minimap vào đúng khoảng của nó — hai
+// việc mà trước đây phải làm ở hai chỗ (chip phiên ở tab Lọc, rồi nút phóng to trên minimap). Bấm lại
+// lần nữa không chồng thêm nấc phóng to: cùng khoảng thì thay nấc đang đứng.
+function focusSession(index) {
+  const session = (lensState.data.sessions || []).find((item) => item.index === index);
+  if (!session) return;
+  lensState.filter.session = session.index;
+  lensState.filter.hideOthers = true;
+  applyFilter(true);
+  // Lọc theo phiên thì getVisibleTimeRange() đã cắt về đúng startTs/endTs của phiên (xem 03f).
+  const range = getVisibleTimeRange();
+  const current = lensState.mapZoom;
+  const same = !!current && current.from === range.from && current.to === range.to;
+  if (!same) {
+    lensState.mapZoomStack.push(current);
+    lensState.mapZoom = { from: range.from, to: range.to };
+  }
+  if (lensState.el && lensState.el.map) renderMinimap();
+}
+
+function refreshHeader() {
+  lensState.el.sub.textContent = formatHeaderSubtitle(lensState.data);
 }
 
 // Đếm con của container (O(1)) thay vì querySelectorAll cả tài liệu 8000+ node mỗi 2 giây.
@@ -391,11 +420,15 @@ function mountPanel() {
     '<button class="fll-ico" data-act="minimize" data-tip="Thu nhỏ (Esc)">–</button>' +
     // '<button class="fll-ico" data-act="close" data-tip="Đóng hẳn — Alt+L để mở lại">×</button>' +
     '</header>' +
-    '<nav class="fll-tabs"></nav>' +
+    // Thanh bộ lọc và minimap là TRẠNG THÁI của cả log ("đang nhìn lát nào"), tab chỉ đổi cách nhìn lát đó —
+    // nên chúng đứng trên thanh tab, và thanh tab dính sát thân mà nó điều khiển. Đánh đổi: bật bộ lọc lần
+    // đầu / xoá hết thì thanh tab dịch xuống/lên thay vì minimap dịch — hiếm.
     '<div class="fll-bar" hidden></div>' +
+    '<div class="fll-mapdays"></div>' +
     '<div class="fll-map" data-tip="Bấm để nhảy tới mốc đó. Kéo để chọn khoảng thời gian; ' +
     'kéo giữa vùng sáng để dời, kéo mép để co giãn, nháy đúp để bỏ chọn."></div>' +
     '<div class="fll-maplbl"></div>' +
+    '<nav class="fll-tabs"></nav>' +
     '<div class="fll-body"></div>' +
     '<footer class="fll-ft" hidden>' +
     '<button class="fll-nav" data-act="prev" data-tip="Dòng trước — phím p">&#9664;<em>p</em></button>' +
@@ -409,6 +442,7 @@ function mountPanel() {
   lensState.el.body = root.querySelector('.fll-body');
   lensState.el.bar = root.querySelector('.fll-bar');
   lensState.el.map = root.querySelector('.fll-map');
+  lensState.el.mapDays = root.querySelector('.fll-mapdays');
   lensState.el.mapLabel = root.querySelector('.fll-maplbl');
   lensState.el.info = root.querySelector('.fll-info');
   lensState.el.sub = root.querySelector('.fll-sub');
@@ -579,6 +613,10 @@ function handleLensClick(event) {
     applyFilter(!!lensState.filter.session);
     return renderTab();
   }
+  if (action === 'focusSession') {
+    focusSession(Number(value));
+    return renderTab();
+  }
   if (action === 'filterFeature') {
     lensState.filter.text = value;
     lensState.filter.useRegex = false;
@@ -661,6 +699,22 @@ function handleLensClick(event) {
     return undefined;
   }
   if (action === 'gotoTimeline') return switchTab('tl');
+  // "<tab>:<tên mục>" — từ link "mục ›" trên một dòng kết luận: đổi tab, mở mục (mặc định đang thu lại)
+  // rồi cuộn tới. Cùng cách với gotoHttp, chỉ khác là mục nào cũng tới được.
+  if (action === 'gotoSection') {
+    const at = value.indexOf(':');
+    const tab = value.slice(0, at);
+    const title = value.slice(at + 1);
+    if (TAB_DEFS.some((def) => def.id === tab)) switchTab(tab);
+    const body = lensState.el.body;
+    const section = body && Array.from(body.querySelectorAll('[data-sec]'))
+      .find((node) => node.getAttribute('data-sec') === title);
+    if (section) {
+      revealElement(section);
+      section.scrollIntoView({ block: 'start' });
+    }
+    return undefined;
+  }
   if (action === 'gotoSessions') {
     switchTab('flt');
     // Tab Lọc có 9 mục; nhảy thẳng tới mục Phiên app thay vì để người dùng tự dò tìm.
