@@ -1,5 +1,43 @@
 (function(){"use strict";
 // @ts-check
+// SINH TỰ ĐỘNG bởi tools/build-stamp.js (build.sh gọi) — đừng sửa tay, không commit.
+const LENS_BUILD = {
+  "hash": "94990275",
+  "builtTs": 1790140367434,
+  "changes": [
+    {
+      "date": "2026-09-23",
+      "items": [
+        "Mục Home ở Tổng quan: user đang ở màn Home nào (LiteHome / Home cũ / Home user mới), số lượt vào Home, block đã hiện, widget DTMM, call cornerstone /v1/home kèm trace_id để nhờ BE tra.",
+        "Trường máy & môi trường không có trong phiên gửi feedback (vd múi giờ) giờ bị đánh dấu là giá trị cũ, kèm giờ thấy lần cuối.",
+        "Sửa bộ nhớ máy iOS: trước ghi \"244014 GB\", nay ra đúng GB.",
+        "Giờ build ở đầu panel, bấm vào xem có gì mới; có bản mới thì hiện chấm báo.",
+        "Truy vết feature (đầu tab Lọc): gõ appId hoặc featureCode, xem nó đi qua bundle, container widget, container màn hình, tracker, HTTP tới đâu — và tầng nào không có dòng nào.",
+        "Mục Widget RN ở Tổng quan: mỗi widget nạp mấy lần, render xong chưa, JS render bao lâu, cao bao nhiêu, lỗi tracker, lần chờ layout JS quá hạn.",
+        "Log chứa lần gửi feedback trước (tester gửi lại) thì Kết luận nói ra, kèm chip \"sau lần gửi trước\" để chỉ xem phần mới."
+      ]
+    },
+    {
+      "date": "2026-09-16",
+      "items": [
+        "Khối Kết luận đứng đầu Tổng quan: điều quan sát được ở phiên gửi feedback, bấm là tới bằng chứng.",
+        "Log trải nhiều ngày thì mọi mốc giờ mang ngày, minimap có thước ngày.",
+        "RAM và bộ nhớ trống của máy, đọc từ dòng DeviceInfo."
+      ]
+    },
+    {
+      "date": "2026-09-11",
+      "items": [
+        "Mục MiniApp riêng, có đường đi bản build của từng miniapp (vd 3420 → 3449 → 3494).",
+        "Mục Lỗi miniapp báo về: lỗi do chính miniapp gửi lên, kèm mã và câu lỗi.",
+        "Mục Mọi mã lỗi; ô tìm regex tự gom các giá trị bắt được.",
+        "Rê chuột trên bảng log thì vạch vị trí lên minimap; panel trong suốt để đọc xuyên qua.",
+        "Bản extension luôn thắng bản nhúng sẵn trong trang."
+      ]
+    }
+  ]
+};
+// @ts-check
 // đọc DOM log của trang feedback admin, parse thành entry có cấu trúc + thống kê
 // Các file src/*.js được build.sh nối lại và bọc trong MỘT IIFE nên dùng chung scope. Đặt tên không trùng nhau.
 
@@ -1669,6 +1707,8 @@ function deriveStats(entries, gaps, httpStats) {
     miniAppErrors: buildMiniAppErrors(entries),
     configs: buildConfigs(entries, httpCalls),
     environment: buildEnvironment(entries, httpCalls),
+    home: buildHome(entries, httpCalls),
+    widgets: buildWidgets(entries),
   };
 }
 
@@ -1679,6 +1719,8 @@ function attachInsights(data) {
   data.correlationValueSet = new Set(data.correlations.map((bucket) => bucket.value));
   data.sessions = buildSessions(data.entries);
   data.feedback = readFeedbackContext();
+  // Của CẢ LOG, không theo bộ lọc: "log này chứa lần gửi trước" là tính chất của file.
+  data.feedbackSubmits = buildFeedbackSubmits(data.entries);
   // Các phép kiểm (02n) cần phiên và cả log, nên chạy sau cùng, một lần cho mỗi lần quét.
   data.checks = runChecks(data);
   return data;
@@ -1760,6 +1802,15 @@ const PANEL_CSS = [
   'cursor:pointer;font-size:15.5px;display:flex;align-items:center;justify-content:center;transition:.14s;',
   'flex:0 0 auto}',
   '.fll-ico:hover{background:var(--bg3);color:var(--txt);border-color:var(--line)}',
+  // Giờ build ở đầu panel: chữ mờ cỡ nhỏ, chấm accent khi có gì mới (xem 03l-version).
+  '.fll-ver{position:relative;height:24px;padding:0 8px;border:1px solid transparent;border-radius:8px;',
+  'background:transparent;color:var(--mut);font:inherit;font-size:11px;cursor:pointer;white-space:nowrap}',
+  '.fll-ver:hover{background:var(--bg3);color:var(--txt);border-color:var(--line)}',
+  '.fll-ver-dot{position:absolute;top:3px;right:2px;width:7px;height:7px;border-radius:50%;background:var(--acc)}',
+  '.fll-chg{margin:0 0 8px;padding-left:18px;font-size:12.5px;line-height:1.55;color:var(--txt)}',
+  '.fll-chg li{margin:3px 0}',
+  '.fll-chg-new{font-style:normal;font-size:10.5px;padding:1px 6px;border-radius:6px;margin-left:6px;',
+  'background:var(--bg3);color:var(--acc)}',
 
   /* ---------- thanh tab ---------- */
   /* Đo đếm trên panel 480px: với gap 3px + padding ngang 7px, bảy tab cần 507px trong khi chỗ chỉ có
@@ -2102,6 +2153,8 @@ const PANEL_CSS = [
   '.fll-chip.on{background:var(--acc);border-color:var(--acc);color:#fff}',
   /* Chip không còn dòng nào khớp trong ngữ cảnh hiện tại: vẫn bấm được nhưng không đòi nhìn. */
   '.fll-chip.dim{opacity:.42}',
+  // Tầng truy vết không có dòng nào: vẫn hiện (chính "0" là câu trả lời) nhưng lùi về sau.
+  '.fll-rk.dim b{color:var(--mut) !important;font-weight:500}',
   /* Phiên không thấy điểm bắt đầu: viền đứt ở mép trái, đọc ra là "đoạn này bị cắt cụt đầu". Cố ý
      KHÔNG tô accent — accent để dành riêng cho thanh bộ lọc. */
   '.fll-chip-orphan{border-left-style:dashed;border-left-width:2px;border-left-color:var(--mut)}',
@@ -2716,6 +2769,17 @@ function envGb(mb) {
   return gb < 10 ? gb.toFixed(1) : String(Math.round(gb));
 }
 
+// Bộ nhớ trên dòng DeviceInfo KHÔNG cùng đơn vị giữa hai hệ điều hành. Android ghi MB (log 5963565:
+// totalStorage 230147 ≈ 225 GB), iOS ghi KB (log 5973339, iPhone 14 Pro: totalStorage 249869908 ≈ 238 GB,
+// khớp máy 256 GB; RAM cùng dòng vẫn là MB: 5662). Coi cả hai là MB thì panel ghi "244014 GB".
+// Số liệu đến từ SDK đóng (DeviceProfileSDK -> sdkDeviceStatsInfo) nên đơn vị iOS là suy từ độ lớn,
+// CHƯA XÁC MINH trong code SDK. Phân biệt theo độ lớn chứ không theo hệ điều hành: MB của một máy thật
+// luôn dưới 2 000 000 (2 TB), còn KB của máy 32 GB đã là 33 554 432 — ngưỡng 10 000 000 cách xa cả hai.
+const ENV_STORAGE_KB_THRESHOLD = 10000000;
+function envStorageMb(value) {
+  return value > ENV_STORAGE_KB_THRESHOLD ? Math.round(value / 1024) : value;
+}
+
 // Tên máy + phiên bản iOS nằm chung trong ngoặc: "iPhone 8 Plus iOS/16.7.16".
 function parseEnvDevice(inside) {
   const hit = RE_ENV_DEVICE.exec(inside || '');
@@ -2802,8 +2866,8 @@ function collectEnvHeaders(entries) {
       if (hit) {
         infoLineCount += 1;
         const ram = Number(hit[2]);
-        const free = Number(hit[3]);
-        const total = Number(hit[4]);
+        const free = envStorageMb(Number(hit[3]));
+        const total = envStorageMb(Number(hit[4]));
         envBump(infoTally, 'device_performance', hit[1], entry.domIndex);
         // Giá trị đã đổi sang GB ngay ở đây: danh sách "N giá trị khác nhau" in thẳng chuỗi này.
         envBump(infoTally, 'ram', envGb(ram) + ' GB', entry.domIndex);
@@ -3141,6 +3205,14 @@ function summaryEnvironment(data) {
     .filter(miniAppChangedBuild)
     .map((app) => app.appId + ' ' + miniAppBuildPath(app))
     .join(' · '));
+  // Màn Home quyết định block nào có mặt — thiếu dòng này thì câu "sao Home không hiện X" đi lạc.
+  const home = data.home;
+  if (home && home.available) {
+    out += summaryLine('Home', [home.versions.map((item) => homeVersionLabel(item.value)).join(' → '),
+      home.api.calls ? home.api.calls + ' call cornerstone /v1/home' + (home.api.failed ? ' (' + home.api.failed + ' lỗi)' : '') : '',
+      home.dtmm.length ? 'widget DTMM: ' + home.dtmm.map((item) => item.value).join(', ') : '',
+    ].filter(Boolean).join(' · '));
+  }
   out += summaryLine('Mạng', context.Network);
   out += summaryLine('Màn / tính năng', [context.Feature, context.ScreenID, context.MiniApp]
     .filter(Boolean).join(' · '));
@@ -3937,7 +4009,59 @@ function checkNoSuccessResponse(data) {
       stats.requests + ' request, ' + stats.successes + ' response thành công).' };
 }
 
+// Trường máy & môi trường có trong log nhưng KHÔNG có dòng nào trong phiên gửi feedback: giá trị panel
+// đang hiện là của phiên trước, không phải lúc gửi. Bug thật (autoId=5973339): panel ghi "Múi giờ
+// Asia/Ho_Chi_Minh" như sự thật, trong khi giá trị đó thấy lần cuối 09:34:47 — 1h14m trước phiên gửi
+// (10:48:05 → 10:48:25), phiên đó có 0 dòng mang múi giờ (header M-Timezone chỉ ghi ở request GET), và
+// tester đã đổi máy sang Asia/Bangkok. Mọi trường khác đều có 4–8 dòng trong phiên gửi. Đi tìm bug theo
+// con số đó mất hai vòng.
+// Trả về [{ field, value, index, ts }] — value/index/ts là của lần CUỐI thấy trong cả log.
+function envStaleFields(data, session) {
+  const env = data.environment;
+  if (!env || !env.watched || !session || (data.sessions || []).length < 2) return [];
+  const stale = [];
+  env.watched.forEach((field) => {
+    /** @type {{ value: string, index: number, ts: number } | null} */
+    let last = null;
+    let inSession = false;
+    field.values.forEach((item) => {
+      (item.indices || []).forEach((index) => {
+        const entry = data.entries[index];
+        if (!entry) return;
+        if (entry.session === session.index) inSession = true;
+        if (!last || index > last.index) last = { value: item.value, index, ts: entry.ts };
+      });
+    });
+    if (last && !inSession) stale.push({ field, value: last.value, index: last.index, ts: last.ts });
+  });
+  return stale;
+}
+
+function checkEnvStale(data, session) {
+  const stale = envStaleFields(data, session);
+  if (!stale.length) return null;
+  return { id: 'env-stale', status: 'unknown', rank: 2, section: 'sum:Máy & môi trường',
+    lines: stale.map((item) => item.index),
+    text: 'Không có trong phiên gửi feedback: ' + stale
+      .map((item) => item.field.label + ' (lần cuối ' + formatClock(item.ts, data) + ': ' + item.value + ')')
+      .join('; ') + ' — giá trị trên panel là của phiên trước.' };
+}
+
+// Log chứa lần gửi feedback TRƯỚC: phần đầu log đã được gửi (và có thể đã được xem) ở feedback khác.
+// Bug thật (autoId=5973339): log mang trọn log của feedback 5973289, kể cả dòng gửi lúc 10:04:37 — đọc cả
+// log là đọc lại chuyện cũ, và "múi giờ Asia/Ho_Chi_Minh" nằm ở chính phần cũ đó. Đọc 02p.
+function checkPriorFeedback(data) {
+  const prior = data.feedbackSubmits ? data.feedbackSubmits.prior : [];
+  if (!prior.length) return null;
+  const last = prior[prior.length - 1];
+  return { id: 'prior-feedback', status: 'unknown', rank: 1, lines: prior.map((item) => item.index),
+    text: 'Log chứa ' + prior.length + ' lần gửi feedback trước (' + prior
+      .map((item) => formatClock(item.ts, data) + (item.label ? ' · ' + item.label : '')).join('; ') +
+      ') — phần trước ' + formatClock(last.ts, data) + ' đã được gửi ở feedback khác.' };
+}
+
 const CHECKS = [
+  { id: 'prior-feedback', run: checkPriorFeedback },
   { id: 'no-success-response', run: checkNoSuccessResponse },
   { id: 'host-reach', run: checkHostReach },
   { id: 'pending-at-shot', run: checkPendingAtShot },
@@ -3945,6 +4069,7 @@ const CHECKS = [
   { id: 'auth-refresh', run: checkAuthRefresh },
   { id: 'miniapp-error', run: checkMiniAppError },
   { id: 'app-changed', run: checkAppChanged },
+  { id: 'env-stale', run: checkEnvStale },
   { id: 'duplicated-log', run: checkDuplicatedLog },
   { id: 'crash', run: checkCrash },
   { id: 'time-order', run: checkTimeOrder },
@@ -3952,6 +4077,7 @@ const CHECKS = [
 
 // Nhãn ngắn cho thanh duyệt khi bấm một dòng ✗ ("1/5 · host chết").
 const CHECK_LABELS = {
+  'prior-feedback': 'lần gửi trước',
   'no-success-response': 'không ghi response',
   'host-reach': 'host chết',
   'pending-at-shot': 'treo lúc chụp màn',
@@ -3959,6 +4085,7 @@ const CHECK_LABELS = {
   'auth-refresh': 'refresh token',
   'miniapp-error': 'lỗi miniapp',
   'app-changed': 'đổi giữa log',
+  'env-stale': 'giá trị cũ',
   'duplicated-log': 'log nối đôi',
   crash: 'crash',
   'time-order': 'timestamp lùi',
@@ -4000,6 +4127,336 @@ function rankGroupsByRarity(groups, data) {
     if ((a.lastTs || 0) !== (b.lastTs || 0)) return (b.lastTs || 0) - (a.lastTs || 0);
     return b.indices.length - a.indices.length;
   });
+}
+// @ts-check
+// "user đang ở màn Home nào, Home đã tải gì và hiện những block nào"
+//
+// Vì sao cần mục riêng: app có BA màn Home khác nhau, và mỗi màn render một bộ block khác nhau. Câu hỏi
+// "sao widget X không hiện trên Home" mà không biết user ở màn nào thì đi lạc ngay từ bước đầu. Đã mất
+// hai vòng như vậy trên log production (autoId=5973289, 5973339): soi header múi giờ, soi response của
+// /v1/home, trong khi cả 359 event roothome_* của log 5973339 đều ghi `home_version=redesign26` — tức
+// LiteHome, màn không có block DTMM (widget_miniapp).
+//
+// Nguồn đọc, đều là dòng đã có sẵn trên log production:
+//   - event `roothome_*` của MoMoTracker. Mọi event Home đều mang `home_version` và `key_load` (hàm
+//     getParamsRoot() trong TrackingUtil.kt của app). Đo trên log 5973339 (9713 dòng): 359 dòng, 4 loại
+//     event. Còn 21 dòng khác cũng mang home_version (service_component_*) nhưng không phải event Home.
+//       roothome_screen_displayed  type=open_app|back_from_screen, duration=<ms> (chỉ có ở một số dòng)
+//       roothome_block_viewed      block=favorite|recommended|top|discovery_zone_tab|widget_miniapp…
+//       roothome_component_impressed / _clicked
+//   - request `cornerstone-portal-api/v1/home` — call của CORNERSTONE trên Home (CornerstoneRepository),
+//     không phải cấu hình Home. Body mang `version`/`api_version` nhưng đó là HẰNG SỐ mặc định trong
+//     CornerstoneModel.kt của app ("0.1.14-rc-55.2", "v2"), tức đi theo bản app chứ không theo BE.
+//     Đo trên log 5973339 (iOS 5.15/5.16): 18 request, đúng 1 dòng response và đó là response lỗi.
+//   - `ops_receive_be` với api=CORNERSTONE_PORTAL_API_V1_HOME: status, payload_sz, trace_id — thứ duy
+//     nhất để nhờ BE tra lại đúng response đó. Đo trên log 5973339: chỉ 1/18 call có dòng này.
+
+// Tên gọi theo LiteHomeUtil.getHomeVersion() của app. Giá trị lạ vẫn hiện nguyên văn, không đoán tên.
+const HOME_VERSION_NAMES = { redesign26: 'LiteHome', lite: 'Home user mới', current: 'Home cũ' };
+const HOME_EVENT_PREFIX = 'roothome_';
+const HOME_API_PATH = 'cornerstone-portal-api/v1/home';
+const HOME_OPS_API = 'CORNERSTONE_PORTAL_API_V1_HOME';
+// Block của widget miniapp (DTMM). App track nó bằng roothome_block_viewed, component_name là
+// feature_code của widget, status là success/fail của lần nạp.
+const HOME_DTMM_BLOCK = 'widget_miniapp';
+const RE_HOME_CFG_VERSION = /"version":"([^"]+)"/;
+const RE_HOME_API_VERSION = /"api_version":"([^"]+)"/;
+// Một hàng Home ứng với tối đa vài trăm dòng; chặn trần để thuộc tính data-lines không phình (xem
+// docs/notes/giao-dien.md về chuyện nhét danh sách dòng vào HTML).
+const HOME_MAX_LINES = 300;
+
+function homeVersionName(value) {
+  return HOME_VERSION_NAMES[value] || value;
+}
+
+function homeParam(params, key) {
+  const value = params ? params[key] : null;
+  return value == null || typeof value === 'object' ? '' : String(value);
+}
+
+// Đếm theo giá trị, nhớ dòng và giờ gặp đầu/cuối. Giữ thứ tự GẶP LẦN ĐẦU: bản Home đổi giữa log thì
+// đọc theo đúng trình tự thời gian.
+function homeBump(map, value, entry) {
+  let item = map.get(value);
+  if (!item) {
+    item = { value, count: 0, indices: [], firstTs: entry.ts, lastTs: entry.ts };
+    map.set(value, item);
+  }
+  item.count += 1;
+  item.indices.push(entry.domIndex);
+  if (entry.ts) {
+    if (!item.firstTs) item.firstTs = entry.ts;
+    item.lastTs = entry.ts;
+  }
+  return item;
+}
+
+function buildHome(entries, httpCalls) {
+  const versions = new Map();
+  const opens = new Map();
+  const blocks = new Map();
+  const dtmm = new Map();
+  const cfgVersions = new Map();
+  // key_load -> dòng ĐẦU TIÊN mang nó. App sinh key_load mới mỗi lần Home được focus
+  // (HomeBodyViewModel.onFocus -> TrackingUtil.updateKeyLoad), nên một key_load = một lượt vào Home.
+  // Hàng "Lượt vào Home" trỏ đúng một dòng mỗi lượt; trỏ cả mọi event thì bấm vào ra 359 dòng cho 26 lượt.
+  const loadKeys = new Map();
+  const receives = [];
+  const trackerIndices = [];
+
+  entries.forEach((entry) => {
+    const params = entry.eventParams;
+    if (entry.event && entry.event.indexOf(HOME_EVENT_PREFIX) === 0 && params) {
+      trackerIndices.push(entry.domIndex);
+      const version = homeParam(params, 'home_version');
+      if (version) homeBump(versions, version, entry);
+      const keyLoad = homeParam(params, 'key_load');
+      if (keyLoad && !loadKeys.has(keyLoad)) loadKeys.set(keyLoad, entry.domIndex);
+      if (entry.event === 'roothome_screen_displayed') {
+        const type = homeParam(params, 'type');
+        if (type) {
+          const item = homeBump(opens, type, entry);
+          const duration = Number(homeParam(params, 'duration'));
+          if (duration > 0) (item.durations || (item.durations = [])).push(duration);
+        }
+      }
+      if (entry.event === 'roothome_block_viewed') {
+        const block = homeParam(params, 'block');
+        if (block) homeBump(blocks, block, entry);
+        if (block === HOME_DTMM_BLOCK) {
+          homeBump(dtmm, [homeParam(params, 'component_name') || '?',
+            homeParam(params, 'status') || '?'].join(' · '), entry);
+        }
+      }
+      return;
+    }
+    if (entry.event === 'ops_receive_be' && homeParam(params, 'api') === HOME_OPS_API) {
+      receives.push({ index: entry.domIndex, ts: entry.ts, status: homeParam(params, 'status'),
+        payloadSize: Number(homeParam(params, 'payload_sz')) || 0,
+        duration: Number(homeParam(params, 'duration')) || 0, traceId: homeParam(params, 'trace_id') });
+      return;
+    }
+    // Version cornerstone nằm trong body request, không phải header nên 02i không đọc tới.
+    if (entry.http && entry.http.direction !== 'res' && entry.http.url &&
+        entry.http.url.indexOf(HOME_API_PATH) >= 0) {
+      const cfg = RE_HOME_CFG_VERSION.exec(entry.raw);
+      if (cfg) {
+        const api = RE_HOME_API_VERSION.exec(entry.raw);
+        homeBump(cfgVersions, cfg[1] + (api ? ' · api ' + api[1] : ''), entry);
+      }
+    }
+  });
+
+  const calls = httpCalls.filter((call) => call.url && call.url.indexOf(HOME_API_PATH) >= 0);
+  const callIndices = [];
+  calls.forEach((call) => {
+    if (call.reqIndex != null) callIndices.push(call.reqIndex);
+    else if (call.resIndex != null) callIndices.push(call.resIndex);
+  });
+  const failed = calls.filter((call) => isBadHttpCall(call, null) && call.resIndex !== null);
+  return {
+    available: trackerIndices.length > 0 || calls.length > 0,
+    versions: Array.from(versions.values()),
+    loadCount: loadKeys.size,
+    loadIndices: Array.from(loadKeys.values()),
+    opens: Array.from(opens.values()),
+    blocks: Array.from(blocks.values()),
+    dtmm: Array.from(dtmm.values()),
+    cfgVersions: Array.from(cfgVersions.values()),
+    trackerIndices,
+    api: { calls: calls.length, indices: callIndices, failed: failed.length,
+      failedIndices: failed.map((call) => call.resIndex), receives },
+  };
+}
+
+// "LiteHome (redesign26)" — tên đọc được kèm giá trị nguyên văn để search log ra đúng chỗ.
+function homeVersionLabel(value) {
+  const name = homeVersionName(value);
+  return name === value ? value : name + ' (' + value + ')';
+}
+// @ts-check
+// "widget RN nào đã mount, render xong chưa, cao bao nhiêu" và "log này có chứa lần gửi feedback nào trước"
+
+/* ------------------------------------------------------------------ widget RN */
+//
+// Hai nguồn, đo trên log production 5973339 (iOS, 9713 dòng):
+//   - event `feature_miniapp_load` với `miniapp_type=widget_react_native`: app_id, feature_code, stage
+//     (miniapp_load_start / miniapp_render_status / miniapp_js_render_status / first_view_on_layout),
+//     duration, error_code. Tracker sinh từ KMP dùng chung nên Android cũng có — CHƯA XÁC MINH trên log
+//     Android thật.
+//   - dòng của container widget iOS, tag `[appId][featureCode][][IOSRNWidgetContainerViewModel@hash]` hoặc
+//     `…[RNWidgetAppContainerView]`: 250 dòng. Mỗi `@hash` là một lần mount (8 hash, trong đó 4 là
+//     `[null][null][null]` — bỏ). "onRenderedState done!" = render xong (16 dòng); "onContentSizeChanged
+//     processed … nextSize: (-1x180)" = chiều cao; "Timeout waiting EVENT_ON_JS_LAYOUT" (6 dòng, gồm cả
+//     container màn hình) = chờ layout JS quá hạn.
+// Cố ý KHÔNG đọc "onContentSizeChanged dropped (invalid payload)" (46 dòng): sự kiện kích thước phát cho
+// MỌI widget, widget không phải chủ thì bỏ — cùng một mili giây, 1 widget "received" và 2 widget "dropped".
+// Đếm nó là báo lỗi oan cho widget đang đứng im.
+
+const RE_WIDGET_TAG =
+  /\[([a-z][\w.]*)\]\[(\w+)\]\[[^\]]*\]\[(IOSRNWidgetContainerViewModel|RNWidgetAppContainerView)(@[0-9a-f]+)?\]/;
+const RE_WIDGET_HEIGHT = /onContentSizeChanged processed.*?nextSize: \(-?\d+(?:\.\d+)?x(\d+(?:\.\d+)?)\)/;
+const WIDGET_TRACKER_TYPE = 'widget_react_native';
+
+function widgetKey(appId, code) {
+  return appId + '|' + code;
+}
+
+function buildWidgets(entries) {
+  const byKey = new Map();
+  const get = (appId, code, entry) => {
+    const key = widgetKey(appId, code);
+    let widget = byKey.get(key);
+    if (!widget) {
+      widget = { appId, code, instances: new Set(), renderDone: 0, heights: [], layoutTimeouts: [],
+        stages: new Map(), errors: [], indices: [], firstTs: entry.ts, lastTs: entry.ts };
+      byKey.set(key, widget);
+    }
+    widget.indices.push(entry.domIndex);
+    if (entry.ts) {
+      if (!widget.firstTs) widget.firstTs = entry.ts;
+      widget.lastTs = entry.ts;
+    }
+    return widget;
+  };
+
+  entries.forEach((entry) => {
+    const params = entry.eventParams;
+    if (entry.event === 'feature_miniapp_load' && params && params.miniapp_type === WIDGET_TRACKER_TYPE) {
+      const appId = homeParam(params, 'app_id');
+      const code = homeParam(params, 'feature_code');
+      if (!appId || !code) return;
+      const widget = get(appId, code, entry);
+      const stage = homeParam(params, 'stage') || '?';
+      let item = widget.stages.get(stage);
+      if (!item) {
+        item = { stage, count: 0, durations: [] };
+        widget.stages.set(stage, item);
+      }
+      item.count += 1;
+      const duration = Number(homeParam(params, 'duration'));
+      if (duration > 0) item.durations.push(duration);
+      const code0 = homeParam(params, 'error_code');
+      if (code0 && code0 !== '0') {
+        widget.errors.push({ index: entry.domIndex, ts: entry.ts, stage, code: code0,
+          message: homeParam(params, 'error_message') });
+      }
+      return;
+    }
+    const raw = entry.raw;
+    if (!raw || raw.indexOf('Widget') < 0) return;
+    const tag = RE_WIDGET_TAG.exec(raw);
+    if (!tag || tag[1] === 'null') return;
+    const widget = get(tag[1], tag[2], entry);
+    if (tag[4]) widget.instances.add(tag[4]);
+    if (raw.indexOf('onRenderedState done') >= 0) widget.renderDone += 1;
+    if (raw.indexOf('Timeout waiting EVENT_ON_JS_LAYOUT') >= 0) widget.layoutTimeouts.push(entry.domIndex);
+    const height = RE_WIDGET_HEIGHT.exec(raw);
+    if (height) widget.heights.push(Number(height[1]));
+  });
+
+  return Array.from(byKey.values()).map((widget) => Object.assign(widget, {
+    mounts: widget.instances.size,
+    stageList: Array.from(widget.stages.values()),
+  }));
+}
+
+/* ----------------------------------------------------- các lần gửi feedback */
+//
+// Chính thao tác gửi feedback để lại một dòng MiniAppErrorContext:
+//   report error with params: {issueDesc=<chữ user gõ>, source=screenshot, …, extraData={"issueType":"feedback"},
+//   questionId=ILL.00003, issueSuggestLabel=Ý tưởng cải thiện giao diện} baseParams: {…}
+// Đo: log 5973289 có đúng 1 dòng (lần gửi của chính nó, là dòng cuối), log 5973339 có 2 — 10:04:37 (chính là
+// feedback 5973289) và 10:48:25 (của nó). Tức log gửi sau chứa TRỌN log gửi trước; tester gửi lại sau khi
+// làm theo hướng dẫn thì phần đầu log là chuyện đã được xem ở feedback kia.
+// Không đọc `issueDesc`: đó là chữ người dùng gõ, có thể là tên thật.
+
+const FEEDBACK_SUBMIT_MARK = '"issueType":"feedback"';
+const RE_SUBMIT_LABEL = /issueSuggestLabel=([^,}]+)/;
+
+function buildFeedbackSubmits(entries) {
+  const submits = [];
+  entries.forEach((entry) => {
+    const raw = entry.raw;
+    if (!raw || raw.indexOf(FEEDBACK_SUBMIT_MARK) < 0 || raw.indexOf('report error with params') < 0) return;
+    const label = RE_SUBMIT_LABEL.exec(raw);
+    submits.push({ index: entry.domIndex, ts: entry.ts, label: label ? label[1].trim() : '' });
+  });
+  // Dòng gửi CUỐI là của chính feedback đang xem; những dòng trước nó là các lần gửi trước.
+  return { all: submits, prior: submits.slice(0, -1) };
+}
+// @ts-check
+// "vì sao X không hiện": truy một appId / featureCode qua từng tầng, và nói ra tầng nào KHÔNG có gì
+//
+// Sinh ra từ feedback thật (autoId=5973289, 5973339): hỏi vì sao widget international_widget của
+// vn.momo.travel không hiện trên Home. Trả lời bằng tay mất ~8 lệnh grep: bundle có trong cache nhưng
+// predownload lỗi B07 (7 lần), container widget [vn.momo.travel][international_widget] 0 dòng, tracker hiển
+// thị 0 event. Bộ lọc chữ của tab Lọc chỉ tìm ra dòng CÓ MẶT; câu "tầng nào không thấy gì" người đọc vẫn
+// phải tự suy — mà chính câu đó mới là câu trả lời.
+//
+// Luôn chạy trên CẢ LOG (lensState.data), không theo bộ lọc: "không thấy" là khẳng định về cả log.
+
+const TRACE_MIN_QUERY = 3;
+// Module của đường nạp bundle / version. Đo trên log 5973339, mọi dòng [vn.momo.travel] ngoài tracker và
+// HTTP đều thuộc các module này.
+const TRACE_BUNDLE_MODULES = ['BundleLoader', 'MiniAppVersionRepository', 'MiniAppRepository',
+  'PreloadMiniAppEngine', 'BackgroundFetchEngine', 'Executor', 'MMContainerJS', 'TimeoutWaiting'];
+// Chỉ những cụm NÓI RA là quá hạn, không bắt chữ "timeout" trơn: bản đầu bắt cả tên hàm
+// handleTimeoutRamLoading, tham số timeoutRequest=5000 và "with timeOut: 5000" — đo trên log 5973339,
+// 14/14 dòng "lỗi" của cornerstone_widget và 8/16 của vn.momo.travel là báo oan như vậy.
+const RE_TRACE_ERROR_WORD = /\berror\b|\bfail(?:ed|ure)?\b|timeout has expired|timed out|Timeout waiting|exception/i;
+
+// Thứ tự = thứ tự một feature đi qua: có bundle → dựng container → tracker báo hiển thị → gọi API.
+// `key: true` = tầng luôn hiện kể cả khi 0 dòng, vì "0" ở đó là câu trả lời.
+const TRACE_LANES = [
+  { id: 'bundle', label: 'Nạp bundle / version', key: true },
+  { id: 'widget', label: 'Container widget', key: true },
+  { id: 'screen', label: 'Container màn hình', key: true },
+  { id: 'tracker', label: 'Tracker event', key: true },
+  { id: 'http', label: 'Call HTTP', key: true },
+  { id: 'other', label: 'Dòng khác', key: false },
+];
+
+function traceLaneOf(entry, lower) {
+  if (entry.event) return 'tracker';
+  if (entry.http) return 'http';
+  const raw = entry.raw;
+  if (raw.indexOf('Widget') >= 0 && RE_WIDGET_TAG.test(raw)) return 'widget';
+  if (raw.indexOf('ContainerViewModel') >= 0 || raw.indexOf('ContainerView]') >= 0) return 'screen';
+  if (entry.modules.some((name) => TRACE_BUNDLE_MODULES.indexOf(name) >= 0) || lower.indexOf('predownload') >= 0) {
+    return 'bundle';
+  }
+  return 'other';
+}
+
+function buildFeatureTrace(entries, query) {
+  const needle = String(query || '').trim().toLowerCase();
+  if (needle.length < TRACE_MIN_QUERY) return null;
+  const lanes = new Map(TRACE_LANES.map((lane) => [lane.id, Object.assign({}, lane,
+    { count: 0, indices: [], errors: [], events: new Map(), firstTs: 0, lastTs: 0 })]));
+  let total = 0;
+  let errorLines = 0;
+  entries.forEach((entry) => {
+    const raw = entry.raw;
+    if (!raw || entry.kind === 'blank' || entry.kind === 'batch') return;
+    const lower = raw.toLowerCase();
+    if (lower.indexOf(needle) < 0) return;
+    total += 1;
+    const lane = lanes.get(traceLaneOf(entry, lower));
+    lane.count += 1;
+    lane.indices.push(entry.domIndex);
+    if (entry.ts) {
+      if (!lane.firstTs) lane.firstTs = entry.ts;
+      lane.lastTs = entry.ts;
+    }
+    if (entry.event) lane.events.set(entry.event, (lane.events.get(entry.event) || 0) + 1);
+    if (entry.level === 'ERROR' || RE_TRACE_ERROR_WORD.test(entry.message)) {
+      lane.errors.push(entry.domIndex);
+      errorLines += 1;
+    }
+  });
+  return { query: String(query).trim(), total, errorLines,
+    lanes: Array.from(lanes.values()).filter((lane) => lane.key || lane.count) };
 }
 // @ts-check
 // hằng số dùng chung, lensState, tắt tiếng chữ ký, hàm định dạng
@@ -6123,6 +6580,97 @@ function detachPageHover() {
   setXray(false);
 }
 // @ts-check
+// "đang chạy bản nào, có gì mới, và có bản mới hơn không"
+//
+// Tool đến tay người dùng qua hai đường: WebAdmin nhúng sẵn bản rút gọn, và bản extension của người đang
+// sửa tool. Không đường nào báo cho người dùng rằng panel vừa đổi — tính năng mới nằm đó mà không ai biết
+// để dùng. Không gọi mạng để hỏi "có bản mới không" (README cam kết tool không gọi API), nên "mới" có hai
+// nghĩa đo được ngay trên máy:
+//   1. bản đang chạy khác bản người dùng đã xem "Có gì mới" lần trước (localStorage) — chấm báo;
+//   2. bản còn lại cùng tab (trang vs extension) build SAU bản đang chạy — tức đang dùng bản cũ hơn cái
+//      trang chở sẵn. Mỗi bản ghi giờ build của mình lên thẻ html, kể cả bản thua quyền (xem 05-boot).
+// LENS_BUILD do tools/build-stamp.js sinh ra ở src/00-build.js.
+
+const BUILD_SEEN_KEY = 'fll-seen-build';
+const BUILD_ATTR_PREFIX = 'data-fll-build-';
+
+function readSeenBuild() {
+  try {
+    return Number(localStorage.getItem(BUILD_SEEN_KEY)) || 0;
+  } catch (error) {
+    return 0;
+  }
+}
+
+function markBuildSeen() {
+  try {
+    localStorage.setItem(BUILD_SEEN_KEY, String(LENS_BUILD.builtTs));
+  } catch (error) {
+    // Chế độ ẩn danh / storage bị chặn: chấm báo sẽ còn đó, không hỏng gì khác.
+  }
+}
+
+// Chưa từng xem cũng tính là mới: người dùng lần đầu thấy panel đổi cũng cần biết chỗ xem có gì mới.
+function isBuildUnseen() {
+  return readSeenBuild() < LENS_BUILD.builtTs;
+}
+
+// Hạng truyền vào chứ không đọc LENS_RANK: hằng đó khai ở 05-boot, file nối SAU file này.
+function publishBuildStamp(rank) {
+  document.documentElement.setAttribute(BUILD_ATTR_PREFIX + rank, String(LENS_BUILD.builtTs));
+}
+
+// Giờ build của bản còn lại nếu nó MỚI HƠN bản đang chạy, không thì 0.
+function newerSiblingBuild(rank) {
+  const other = Number(document.documentElement.getAttribute(BUILD_ATTR_PREFIX + (rank === 2 ? 1 : 2)));
+  return other > LENS_BUILD.builtTs ? other : 0;
+}
+
+// "23/09 11:29" — đủ để so hai bản bằng mắt; ngày đầy đủ và mã băm nằm trong chú giải.
+function buildShortLabel(ts) {
+  return formatStamp(ts).slice(0, 5) + ' ' + formatStamp(ts).slice(11, 16);
+}
+
+function versionChipHtml(rank) {
+  const unseen = isBuildUnseen();
+  const newer = newerSiblingBuild(rank);
+  const tip = 'Bản build ' + formatStamp(LENS_BUILD.builtTs).slice(0, 16) + ' · ' + LENS_BUILD.hash +
+    (newer ? '\nBản ' + (rank === 2 ? 'nhúng trong trang' : 'extension') + ' build lúc ' +
+      formatStamp(newer).slice(0, 16) + ' — mới hơn bản đang chạy.' : '') +
+    '\nBấm để xem có gì mới.';
+  return '<button class="fll-ver" data-act="showChangelog" data-tip="' + escapeHtml(tip) + '">' +
+    escapeHtml(buildShortLabel(LENS_BUILD.builtTs)) +
+    (unseen || newer ? '<i class="fll-ver-dot"></i>' : '') + '</button>';
+}
+
+// Chữ gắn thêm vào pill khi có gì đáng mở. Pill là thứ duy nhất người dùng thấy khi panel thu gọn.
+function versionPillNote(rank) {
+  if (newerSiblingBuild(rank)) return ' · <b style="color:var(--acc)">có bản mới hơn</b>';
+  return isBuildUnseen() ? ' · <b style="color:var(--acc)">bản mới</b>' : '';
+}
+
+function renderChangelogSheet(rank) {
+  const seen = readSeenBuild();
+  const seenDate = seen ? formatDate(seen).split('/').reverse().join('-') : '';
+  const newer = newerSiblingBuild(rank);
+  const note = newer
+    ? '<div class="fll-note"><span>&#9888;</span><div>Bản ' +
+      (rank === 2 ? 'nhúng trong trang' : 'extension') + ' build lúc <b>' +
+      escapeHtml(formatStamp(newer).slice(0, 16)) + '</b>, mới hơn bản đang chạy (' +
+      escapeHtml(formatStamp(LENS_BUILD.builtTs).slice(0, 16)) + ').' +
+      (rank === 2 ? ' Kéo code mới rồi chạy ./build.sh và reload extension.' : '') + '</div></div>'
+    : '';
+  const days = LENS_BUILD.changes.map((day) => {
+    const isNew = !seenDate || day.date > seenDate;
+    return '<div class="fll-subh"><b>' + escapeHtml(day.date.split('-').reverse().join('/')) + '</b>' +
+      (isNew ? ' <i class="fll-chg-new">mới</i>' : '') + '</div>' +
+      '<ul class="fll-chg">' + day.items.map((item) => '<li>' + escapeHtml(item) + '</li>').join('') + '</ul>';
+  }).join('');
+  openSheet('Có gì mới', 'Bản build ' + formatStamp(LENS_BUILD.builtTs).slice(0, 16) + ' · ' + LENS_BUILD.hash,
+    note + (days || '<div class="fll-empty">Bản build này không mang nhật ký thay đổi.</div>'));
+  markBuildSeen();
+}
+// @ts-check
 // tấm trượt phủ lên thân panel: xem payload JSON và gom các dòng cùng một ID
 
 const SHEET_MAX_RAW_LENGTH = 20000;
@@ -6370,7 +6918,7 @@ const TIMELINE_PAGE_SIZE = 80;
 
 const tabUiState = { issueLevel: 'all', issueQuery: '', httpOnlyBad: false, httpQuery: '', moduleQuery: '',
   issueLimit: ISSUE_PAGE_SIZE, templateName: '', tlKinds: new Set(), tlQuery: '',
-  tlLimit: TIMELINE_PAGE_SIZE, showNoise: false };
+  tlLimit: TIMELINE_PAGE_SIZE, showNoise: false, traceQuery: '' };
 
 // Mọi thứ trong tabUiState đều là trạng thái của MỘT feedback đang mở. Sang feedback khác mà còn sót
 // thì danh sách đã bị lọc sẵn bằng câu tìm của log trước, mà thanh bộ lọc không hề báo gì.
@@ -6386,6 +6934,7 @@ function resetTabUiState() {
   tabUiState.tlQuery = '';
   tabUiState.tlLimit = TIMELINE_PAGE_SIZE;
   tabUiState.showNoise = false;
+  tabUiState.traceQuery = '';
 }
 
 function renderSparkline(indices, color) {
@@ -6563,6 +7112,157 @@ function renderMiniAppSection(data) {
       .join('') + '</div>';
 }
 
+// Bị chặn trần thì nhãn trên thanh duyệt phải nói ra: log 5973339 có 359 event mang home_version, bấm hàng
+// "Bản Home" chỉ ra 300 mà không một chữ nào báo — y hệt lỗi "26 key_load mà duyệt ra 300 dòng".
+function homeLinesAttr(indices, label) {
+  if (!indices.length) return '';
+  const capped = indices.length > HOME_MAX_LINES;
+  return ' data-lines="' + indices.slice(0, HOME_MAX_LINES).join(',') + '" data-label="' +
+    escapeHtml(label + (capped ? ' · ' + HOME_MAX_LINES + '/' + indices.length + ' dòng đầu' : '')) + '"';
+}
+
+function homeSpan(item) {
+  return item.firstTs === item.lastTs ? formatClock(item.firstTs)
+    : formatClock(item.firstTs) + '–' + formatClock(item.lastTs);
+}
+
+// Mục Home: user ở màn Home nào, Home đã tải bao nhiêu lần, block nào đã hiện. Mọi hàng nằm trong MỘT
+// khối .fll-rank, hàng phụ lùi đầu bằng class `sub` — cùng lý do với mục MiniApp: nhiều khối thì bộ quét
+// hàng dùng chung đếm sai, không chèn được ô tìm.
+function renderHomeSection(data) {
+  const home = data.home;
+  const full = lensState.data ? lensState.data.home : home;
+  if (!home.available) {
+    if (home === full || !full.available) return '';
+    return secTitle('Home', 'bị lọc hết') +
+      emptyBecauseOfFilter(full.trackerIndices.length + full.api.calls, 'event Home hay call /v1/home');
+  }
+  const rows = [];
+  home.versions.forEach((item) => {
+    rows.push(envRankRow('Bản Home', homeVersionLabel(item.value),
+      'home_version=' + item.value + ' trên ' + item.count + ' event roothome_*, ' + homeSpan(item) + '.\n' +
+      'Theo code app (09/2026): redesign26 = LiteHome, lite = Home user mới, current = Home cũ. ' +
+      'Màn LiteHome không có block widget DTMM (widget_miniapp).\nBấm để duyệt những dòng đó.',
+      homeLinesAttr(item.indices, 'home_version=' + item.value)));
+  });
+  if (home.loadCount) {
+    rows.push(envRankRow('Lượt vào Home', home.loadCount + ' lượt',
+      home.loadCount + ' giá trị key_load khác nhau trên ' + home.trackerIndices.length + ' event roothome_*. ' +
+      'App sinh key_load mới mỗi lần Home được focus.\nBấm để duyệt dòng đầu tiên của từng lượt.',
+      homeLinesAttr(home.loadIndices, 'Lượt vào Home (key_load)')));
+  }
+  home.opens.forEach((item) => {
+    const longest = item.durations ? Math.max.apply(null, item.durations) : 0;
+    rows.push(envRankRow('Hiện Home · ' + item.value,
+      [item.count + ' lần', longest ? 'lâu nhất ' + formatDuration(longest) : ''].filter(Boolean).join(' · '),
+      'roothome_screen_displayed type=' + item.value + ', ' + homeSpan(item) +
+      (item.durations ? '.\nduration: ' + item.durations.map(formatDuration).join(', ') : '.'),
+      homeLinesAttr(item.indices, 'Hiện Home · ' + item.value)));
+  });
+  if (home.api.calls) {
+    rows.push(envRankRow('Call cornerstone /v1/home', home.api.calls + ' call' +
+      (home.api.failed ? ' · ' + home.api.failed + ' lỗi' : ''),
+      HOME_API_PATH + '. Bấm để duyệt ' + home.api.indices.length + ' request.',
+      homeLinesAttr(home.api.indices, 'Call cornerstone /v1/home')));
+    if (home.api.failed) {
+      rows.push(envRankRow('lỗi', home.api.failed + ' response', 'Response lỗi của /v1/home.',
+        homeLinesAttr(home.api.failedIndices, '/v1/home lỗi'), 'sub'));
+    }
+  }
+  home.api.receives.forEach((item) => {
+    rows.push(envRankRow('ops_receive_be',
+      [item.status, item.payloadSize ? formatBytes(item.payloadSize) : '',
+        item.duration ? formatDuration(item.duration) : '', formatClock(item.ts)].filter(Boolean).join(' · '),
+      'trace_id: ' + (item.traceId || '(trống)') + '\nĐưa trace_id này cho BE để tra đúng response đó.',
+      homeLinesAttr([item.index], 'ops_receive_be /v1/home'), 'sub'));
+  });
+  home.cfgVersions.forEach((item) => {
+    rows.push(envRankRow('version', item.value,
+      'Trường "version" / "api_version" trong body request /v1/home, ' + item.count + ' request, ' +
+      homeSpan(item) + '. Là hằng số mặc định trong CornerstoneModel của app, đi theo bản app.',
+      homeLinesAttr(item.indices, 'cornerstone version ' + item.value), 'sub'));
+  });
+  // Widget DTMM có hàng riêng kể cả khi KHÔNG có: "không thấy widget hiện" là câu hỏi hay gặp nhất về
+  // Home. "Không có" là khẳng định về cả log nên đọc `full`, không đọc tập đang lọc.
+  if (home.dtmm.length) {
+    home.dtmm.forEach((item) => {
+      rows.push(envRankRow('Widget DTMM', item.value + (item.count > 1 ? ' · ' + item.count + ' lần' : ''),
+        'roothome_block_viewed block=widget_miniapp (component_name · status), ' + homeSpan(item) + '.',
+        homeLinesAttr(item.indices, 'Widget DTMM ' + item.value)));
+    });
+  } else if (full.trackerIndices.length) {
+    rows.push(envRankRow('Widget DTMM', full.dtmm.length ? 'bị lọc hết' : 'không có event',
+      'Không có event roothome_block_viewed block=widget_miniapp trong ' +
+      (full.dtmm.length ? 'tập đang xem.' : 'cả log.'), ''));
+  }
+  if (home.blocks.length) {
+    const blockLines = [].concat.apply([], home.blocks.map((item) => item.indices)).sort((a, b) => a - b);
+    rows.push(envRankRow('Block đã hiện', home.blocks.length + ' block',
+      'Giá trị block của event roothome_block_viewed, ' + blockLines.length + ' dòng.',
+      homeLinesAttr(blockLines, 'roothome_block_viewed')));
+  }
+  home.blocks.forEach((item) => {
+    rows.push(envRankRow(item.value, item.count + ' lần',
+      'roothome_block_viewed block=' + item.value + ', ' + homeSpan(item) + '.',
+      homeLinesAttr(item.indices, 'block=' + item.value), 'sub'));
+  });
+  const names = home.versions.map((item) => homeVersionName(item.value));
+  return secTitle('Home', names.length > 1 ? names.length + ' bản Home' : (names[0] || ''),
+    names.length > 1 ? 'warn' : '',
+    'Đọc từ event roothome_* (mang home_version) và call ' + HOME_API_PATH + '.') +
+    (names.length > 1
+      ? '<div class="fll-subh">Bản Home đổi ngay trong log này: ' + escapeHtml(names.join(' → ')) + '</div>'
+      : '') +
+    '<div class="fll-rank">' + rows.join('') + '</div>';
+}
+
+// Mục Widget RN: mỗi widget một hàng, hàng con cho lỗi tracker và lần chờ layout JS quá hạn. Một khối
+// .fll-rank như mục Home/MiniApp. Tập đang lọc; "log không có widget" thì im như các mục khác.
+function renderWidgetSection(data) {
+  const widgets = data.widgets;
+  const full = lensState.data ? lensState.data.widgets : widgets;
+  if (!widgets.length) {
+    if (widgets === full || !full.length) return '';
+    return secTitle('Widget RN', 'bị lọc hết') + emptyBecauseOfFilter(full.length, 'widget RN');
+  }
+  const rows = [];
+  let troubled = 0;
+  widgets.forEach((widget) => {
+    const stage = (name) => widget.stages.get(name);
+    const loads = Math.max(widget.mounts, stage('miniapp_load_start') ? stage('miniapp_load_start').count : 0);
+    const js = stage('miniapp_js_render_status');
+    const jsMax = js && js.durations.length ? Math.max.apply(null, js.durations) : 0;
+    const lastHeight = widget.heights.length ? widget.heights[widget.heights.length - 1] : null;
+    if (widget.errors.length || widget.layoutTimeouts.length) troubled += 1;
+    const tip = [widget.appId + ' · ' + widget.code, homeSpan(widget),
+      widget.mounts ? widget.mounts + ' instance container (iOS)' : '',
+      widget.stageList.map((item) => item.stage + ' ×' + item.count +
+        (item.durations.length ? ' (' + item.durations.map(formatDuration).join(', ') + ')' : '')).join('\n'),
+      widget.heights.length ? 'chiều cao: ' + widget.heights.join(' → ') : '',
+      'Bấm để duyệt ' + widget.indices.length + ' dòng của widget này.'].filter(Boolean).join('\n');
+    rows.push(envRankRow(widget.code, [loads ? loads + ' lần nạp' : '',
+      widget.renderDone ? 'render xong ' + widget.renderDone : '',
+      jsMax ? 'js ' + formatDuration(jsMax) : '',
+      lastHeight != null ? 'cao ' + lastHeight : ''].filter(Boolean).join(' · ') || widget.indices.length + ' dòng',
+      tip, homeLinesAttr(widget.indices, 'widget ' + widget.code)));
+    if (widget.errors.length) {
+      rows.push(envRankRow('lỗi tracker', widget.errors.length + ' lần · ' +
+        widget.errors.map((item) => item.code).join(', '),
+        widget.errors.map((item) => formatClock(item.ts) + ' ' + item.stage + ' error_code=' + item.code +
+          (item.message ? ' ' + item.message : '')).join('\n'),
+        homeLinesAttr(widget.errors.map((item) => item.index), 'lỗi widget ' + widget.code), 'sub'));
+    }
+    if (widget.layoutTimeouts.length) {
+      rows.push(envRankRow('chờ layout JS quá hạn', widget.layoutTimeouts.length + ' lần',
+        'Dòng "Timeout waiting EVENT_ON_JS_LAYOUT -> Trigger clear splash screen blur" của container.',
+        homeLinesAttr(widget.layoutTimeouts, 'layout JS quá hạn · ' + widget.code), 'sub'));
+    }
+  });
+  return secTitle('Widget RN', widgets.length, troubled ? 'warn' : '',
+    'Đọc từ event feature_miniapp_load (widget_react_native) và dòng container widget.') +
+    '<div class="fll-rank">' + rows.join('') + '</div>';
+}
+
 // "high-end (v2: mid-end)" khi hai cách xếp hạng của DeviceProfileManager cho hai kết quả khác nhau —
 // trên log thật là vậy. Giống nhau thì chỉ ghi một lần.
 function envPerfLabel(env, perf) {
@@ -6640,6 +7340,16 @@ function renderEnvironmentSection(data) {
   const lists = env.watched.map(renderEnvValueList).join('');
   if (!rows.length && !lists) return '';
 
+  // Trường có trong log nhưng không có dòng nào trong phiên gửi feedback: giá trị bảng đang hiện là của
+  // phiên trước (xem checkEnvStale ở 02n). Tính trên CẢ LOG — "phiên gửi không có" là khẳng định về log.
+  const fullData = lensState.data || data;
+  const stale = envStaleFields(fullData, feedbackSession(fullData));
+  const staleNote = stale.length
+    ? '<div class="fll-subh" data-lines="' + stale.map((item) => item.index).join(',') +
+      '" data-label="giá trị cũ" style="cursor:pointer">Không có trong phiên gửi feedback, bảng đang hiện giá trị ' +
+      'của phiên trước: ' + stale.map((item) => '<b>' + escapeHtml(item.field.label) + '</b> (lần cuối ' +
+        escapeHtml(formatClock(item.ts)) + ')').join(', ') + '</div>'
+    : '';
   // Bản build và host là HAI chuyện khác nhau — chỉ nói ra sự thật quan sát được, không kết luận hộ.
   const mixed = env.mixedBuild
     ? '<div class="fll-note" style="margin-top:8px"><span>&#9888;</span><div>Bản <b>' +
@@ -6654,6 +7364,7 @@ function renderEnvironmentSection(data) {
     sources || info
       ? 'Đọc từ ' + [sources ? sources + ' của request HTTP' : '', info].filter(Boolean).join(' và ') + '.'
       : '') +
+    staleNote +
     '<div class="fll-rank">' + rows.map((row) => envRankRow(row[0], row[1], row[2] || row[1])).join('') +
     '</div>' +
     lists + mixed;
@@ -6734,6 +7445,17 @@ function renderChecksBlock() {
 // Phần hành động của khối kết luận: màn / tính năng lúc gửi, chip cửa sổ thời gian, nút copy ticket. Từng
 // là một khối riêng (.fll-focus) nằm ngay dưới khối kết luận — hai khối nền giống nhau chồng lên nhau đọc
 // ra là thừa, nên nay nằm chung một khối.
+// Chip "sau lần gửi trước": log chứa lần gửi feedback cũ thì phần mới là phần đáng đọc (02p).
+function renderAfterSubmitChip(data) {
+  const prior = data.feedbackSubmits ? data.feedbackSubmits.prior : [];
+  if (!prior.length) return '';
+  const last = prior[prior.length - 1];
+  const active = lensState.filter.timeFrom === last.ts && !lensState.filter.windowPreset;
+  return ' <button class="fll-chip' + (active ? ' on' : '') + '" data-act="afterSubmit" data-value="' +
+    last.ts + '" data-tip="' + escapeHtml('Chỉ xem từ lần gửi feedback trước (' + formatClock(last.ts) +
+    ') tới cuối log. Phần trước mốc đó đã nằm trong feedback khác.') + '">sau lần gửi trước</button>';
+}
+
 function renderVerdictActions() {
   const data = lensState.data;
   const context = data.feedback || {};
@@ -6746,7 +7468,7 @@ function renderVerdictActions() {
       escapeHtml(bits.join(' · ') + (device ? '\n' + device : '')) + '">' +
       escapeHtml(bits.join(' · ')) + '</div>' : '') +
     '<div data-tip="Vấn đề thường nằm ở cuối log. Hoặc kéo thẳng trên minimap để chọn khoảng bất kỳ.">' +
-    renderWindowChips(false) + '</div>' +
+    renderWindowChips(false) + renderAfterSubmitChip(data) + '</div>' +
     '<div class="fll-row" style="margin-top:9px">' +
     '<button class="fll-btn pri" data-act="copySummary" data-tip="Khối markdown gọn để dán thẳng vào ' +
     'ticket — liệt kê điều quan sát được kèm giờ, không kết luận nguyên nhân.">Copy tóm tắt cho ticket</button>' +
@@ -6834,6 +7556,8 @@ function renderSummaryTab() {
   // trong khi feedback được gửi từ bản mới.
   html += renderEnvironmentSection(data);
   html += renderMiniAppSection(data);
+  html += renderHomeSection(data);
+  html += renderWidgetSection(data);
   html += renderSlowSections();
   html += secTitle('Module nói nhiều nhất', data.modules.length) +
     renderRankList(data.modules, 'data-module');
@@ -7443,6 +8167,72 @@ function renderTemplateSection() {
       'một điều kiện.</div>');
 }
 
+/* ---------------------------------------------------------- truy vết feature */
+
+// Gợi ý để khỏi phải gõ: feature của feedback, widget RN và miniapp có trong log. Chỉ gợi ý thứ log CÓ;
+// câu hỏi "vì sao X không hiện" thì người dùng tự gõ X (vd international_widget).
+const TRACE_SUGGEST_MAX = 8;
+function traceSuggestions(data) {
+  const seen = new Set();
+  const out = [];
+  const add = (value) => {
+    if (!value || value.length < TRACE_MIN_QUERY || seen.has(value)) return;
+    seen.add(value);
+    out.push(value);
+  };
+  add((data.feedback || {}).Feature);
+  data.widgets.forEach((widget) => add(widget.code));
+  data.environment.miniApps.forEach((app) => add(app.appId));
+  return out.slice(0, TRACE_SUGGEST_MAX);
+}
+
+function renderTraceResult() {
+  const data = lensState.data;
+  const trace = buildFeatureTrace(data.entries, tabUiState.traceQuery);
+  if (!trace) return '';
+  const quoted = '"' + trace.query + '"';
+  if (!trace.total) {
+    return '<div class="fll-empty">Log không nhắc tới <b>' + escapeHtml(quoted) +
+      '</b> ở dòng nào — không bundle, không container, không tracker, không HTTP.</div>';
+  }
+  const rows = [];
+  trace.lanes.forEach((lane) => {
+    const events = Array.from(lane.events).sort((a, b) => b[1] - a[1]).slice(0, 3)
+      .map((pair) => pair[0] + ' ×' + pair[1]).join(', ');
+    rows.push(envRankRow(lane.label, lane.count
+      ? [lane.count + ' dòng', lane.errors.length ? lane.errors.length + ' lỗi' : '',
+        formatClock(lane.firstTs) + (lane.lastTs !== lane.firstTs ? '–' + formatClock(lane.lastTs) : '')]
+        .filter(Boolean).join(' · ')
+      : 'không có dòng nào',
+      lane.count ? lane.label + ': ' + lane.count + ' dòng chứa ' + quoted + (events ? '\n' + events : '') +
+        '\nBấm để duyệt.' : 'Không dòng nào ở tầng này chứa ' + quoted + ' (tính trên cả log).',
+      homeLinesAttr(lane.indices, trace.query + ' · ' + lane.label), lane.count ? '' : 'dim'));
+    if (lane.errors.length) {
+      rows.push(envRankRow('lỗi', lane.errors.length + ' dòng', 'Dòng ERROR hoặc có "error", "failed", ' +
+        '"timeout has expired", "Timeout waiting", "exception".',
+        homeLinesAttr(lane.errors, trace.query + ' · lỗi ' + lane.label), 'sub'));
+    }
+  });
+  return '<div class="fll-subh"><b>' + trace.total + '</b> dòng chứa ' + escapeHtml(quoted) +
+    (trace.errorLines ? ', <b>' + trace.errorLines + '</b> dòng lỗi' : '') + '.</div>' +
+    '<div class="fll-rank">' + rows.join('') + '</div>';
+}
+
+function renderTraceSection() {
+  const data = lensState.data;
+  const trace = buildFeatureTrace(data.entries, tabUiState.traceQuery);
+  const chips = traceSuggestions(data)
+    .map((value) => '<button class="fll-chip' + (value === tabUiState.traceQuery ? ' on' : '') +
+      '" data-act="traceFill" data-value="' + escapeHtml(value) + '">' + escapeHtml(value) + '</button>')
+    .join('');
+  return secTitle('Truy vết feature', trace ? trace.total + ' dòng' : 'chưa đặt', trace ? 'act' : '',
+    'Gõ appId hoặc featureCode: xem nó đi qua bundle, container, tracker, HTTP tới đâu, và tầng nào không có gì.') +
+    '<input class="fll-in" id="fll-traceq" placeholder="appId / featureCode, vd vn.momo.travel" value="' +
+    escapeHtml(tabUiState.traceQuery) + '" style="margin-bottom:7px">' +
+    (chips ? '<div class="fll-lvkey" style="margin-bottom:7px">' + chips + '</div>' : '') +
+    '<div id="fll-trace-list">' + renderTraceResult() + '</div>';
+}
+
 function renderFilterTab() {
   const data = lensState.data;
   const filter = lensState.filter;
@@ -7452,7 +8242,7 @@ function renderFilterTab() {
   const levelTally = tallyFacetCandidates('levels', (entry) => entry.level);
 
   const hasWindow = filter.timeFrom !== null || filter.timeTo !== null;
-  return renderTemplateSection() +
+  return renderTraceSection() + renderTemplateSection() +
     secTitle('Cửa sổ thời gian', hasWindow ? formatWindowLabel() : 'toàn bộ', hasWindow ? 'act' : '') +
     renderWindowChips(true) +
     renderSessionChips() +
@@ -8175,7 +8965,8 @@ function showPill() {
     '<div class="fll-pill" data-act="open"><span style="color:var(--acc)">◆</span> Log Lens · <b>' +
     countUnmutedErrorGroups(getView()) + '</b> nhóm lỗi · ' +
     getView().gaps.filter((gap) => gap.cause !== 'background').length + ' khoảng lặng' +
-    (facetCount ? ' · <b style="color:var(--acc)">' + facetCount + ' bộ lọc</b>' : '') + '</div>';
+    (facetCount ? ' · <b style="color:var(--acc)">' + facetCount + ' bộ lọc</b>' : '') +
+    versionPillNote(LENS_RANK) + '</div>';
 }
 
 function mountPanel() {
@@ -8187,6 +8978,7 @@ function mountPanel() {
     '<header class="fll-hd"><span class="fll-dot"></span>' +
     '<div><div class="fll-tt">Feedback Log Lens</div><div class="fll-sub"></div></div>' +
     '<div class="fll-hd-sp"></div>' +
+    versionChipHtml(LENS_RANK) +
     '<button class="fll-ico" data-act="rescan" data-tip="Quét lại (khi đổi tab log)">⟳</button>' +
     '<button class="fll-ico" data-act="minimize" data-tip="Thu nhỏ (Esc)">–</button>' +
     // '<button class="fll-ico" data-act="close" data-tip="Đóng hẳn — Alt+L để mở lại">×</button>' +
@@ -8339,6 +9131,13 @@ function handleLensClick(event) {
   }
   if (action === 'close') return closeLens();
   if (action === 'closeSheet') return closeSheet();
+  if (action === 'showChangelog') {
+    renderChangelogSheet(LENS_RANK);
+    // Đã xem thì tắt chấm ngay, không đợi lần vẽ lại header sau.
+    const dot = hit.querySelector('.fll-ver-dot');
+    if (dot && !newerSiblingBuild(LENS_RANK)) dot.remove();
+    return undefined;
+  }
   if (action === 'json') return renderJsonSheet(Number(value));
   if (action === 'payload') {
     const reqIndex = hit.dataset.req === '' ? null : Number(hit.dataset.req);
@@ -8370,6 +9169,23 @@ function handleLensClick(event) {
   if (action === 'saveTemplate') {
     if (!saveCurrentFilterAsTemplate(tabUiState.templateName)) return undefined;
     tabUiState.templateName = '';
+    return renderTab();
+  }
+  if (action === 'traceFill') {
+    tabUiState.traceQuery = tabUiState.traceQuery === value ? '' : value;
+    return renderTab();
+  }
+  if (action === 'afterSubmit') {
+    // Bấm lại khi đang bật = tắt, như chip cửa sổ thời gian.
+    const from = Number(value) || 0;
+    const isOn = lensState.filter.timeFrom === from && !lensState.filter.windowPreset;
+    setTimeWindowPreset(0);
+    if (!isOn && from) {
+      lensState.filter.timeFrom = from;
+      lensState.filter.timeTo = lensState.data.lastTs;
+    }
+    lensState.filter.hideOthers = true;
+    applyFilter(hasAnyTimeRange());
     return renderTab();
   }
   if (action === 'setWindow') {
@@ -8638,6 +9454,22 @@ function handleLensInput(event) {
     });
     return;
   }
+  // Truy vết quét cả log mỗi lần gõ (~10–20ms trên 9713 dòng) — debounce như các ô danh sách.
+  if (target.id === 'fll-traceq') {
+    tabUiState.traceQuery = target.value;
+    debounceInput('traceQuery', LIST_INPUT_DEBOUNCE_MS, () => {
+      const list = document.getElementById('fll-trace-list');
+      if (list) list.innerHTML = renderTraceResult();
+      // Chỉ vẽ lại danh sách nên badge của tiêu đề phải tự sửa, không thì vẫn ghi "chưa đặt" khi đã có kết quả.
+      const badge = document.querySelector('.fll-sec[data-sec="Truy vết feature"] .fll-secbdg');
+      const trace = buildFeatureTrace(lensState.data.entries, tabUiState.traceQuery);
+      if (badge) {
+        badge.textContent = trace ? trace.total + ' dòng' : 'chưa đặt';
+        badge.className = 'fll-secbdg' + (trace ? ' act' : '');
+      }
+    });
+    return;
+  }
   if (target.id === 'fll-modq') {
     tabUiState.moduleQuery = target.value;
     debounceInput('moduleQuery', LIST_INPUT_DEBOUNCE_MS, () => {
@@ -8700,6 +9532,9 @@ function startLens(startMinimized) {
   startPageWatcher();
 }
 
+// Ghi giờ build lên thẻ html TRƯỚC mọi thứ, kể cả khi bản này sẽ thua quyền: bản thắng cần biết bản còn
+// lại có mới hơn mình không (03l-version).
+publishBuildStamp(LENS_RANK);
 if (hasLogRows()) startLens(false);
 // Chạy cả khi chưa gắn được: điều hướng trong SPA không tải lại tài liệu, watcher này là thứ duy nhất
 // biết được "vừa vào một feedback detail mới".

@@ -104,3 +104,7 @@ hàng không có điểm bắt đầu. Spec: `docs/superpowers/specs/2026-09-16-
   còn treo" của bản cũ so với `lastTs` (cuối log) nên chưa bao giờ đúng — trên log thật user chụp lúc
   09:32:32, log kết thúc 09:33:18, lúc chụp có 4 request đang chờ và sau đó đều timeout. `detail` đi vào
   ticket dưới dạng `_(…)_` cuối dòng — ticket là chỗ tên API cần nhất.
+
+- **Phép kiểm `env-stale` (dòng ?)**: trường máy & môi trường có trong log mà phiên gửi feedback không có
+  dòng nào → giá trị panel hiện là của phiên trước. Bug thật: log `5973339`, múi giờ cũ 1h14m dắt người đọc
+  đi soi sai hướng hai vòng. Log một phiên thì im. Chi tiết: `may-va-moi-truong.md`.

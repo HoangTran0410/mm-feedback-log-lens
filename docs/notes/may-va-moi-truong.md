@@ -99,3 +99,15 @@ Module: `src/02i-environment.js`, `renderEnvironmentSection()` trong `src/04-tab
 Android thật: ra được đúng `device_os` / `device_performance` / `lang`, mất sạch tên máy, `app_code`,
 `app_version` — và nếu đoán bừa thì panel ghi "iOS 9" cho máy Oppo. Nay `env.osLabel` do module dựng
 (`Android 9` hoặc `iOS 16.7.16`), không đoán được thì chỉ ghi tên hệ điều hành.
+
+**Bộ nhớ trên dòng DeviceInfo khác đơn vị giữa hai hệ điều hành.** Android ghi MB (log `5963565`:
+`totalStorage: 230147`), iOS ghi **KB** (log `5973339`, iPhone 14 Pro: `totalStorage: 249869908` ≈ 238 GB,
+khớp máy 256 GB; RAM cùng dòng vẫn MB: `5662`). Coi cả hai là MB thì panel và ticket ghi "Tổng bộ nhớ
+244014 GB". `envStorageMb` đổi theo độ lớn (> 10 000 000 thì là KB), không theo hệ điều hành. Số liệu đến từ
+SDK đóng nên đơn vị iOS là suy từ độ lớn — **CHƯA XÁC MINH** trong code SDK.
+
+**Trường không có trong phiên gửi feedback thì nói ra** (`envStaleFields` ở 02n, dùng cho cả dòng `?` lẫn
+mục này). Log `5973339`: "Múi giờ Asia/Ho_Chi_Minh" thấy lần cuối 09:34:47, phiên gửi (10:48:05 → 10:48:25)
+có 0 dòng mang nó — header `M-Timezone` chỉ ghi ở request GET — trong khi tester đã đổi sang Asia/Bangkok.
+Mọi trường khác có 4–8 dòng trong phiên gửi. Chạy trên hai log thật (5973289, 5973339): cả hai chỉ báo
+đúng Múi giờ.

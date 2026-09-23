@@ -20,3 +20,6 @@ demo.html
 
 .DS_Store
 node_modules/
+
+# Sinh tự động bởi tools/build-stamp.js mỗi lần build
+src/00-build.js

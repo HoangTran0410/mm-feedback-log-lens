@@ -404,7 +404,8 @@ function showPill() {
     '<div class="fll-pill" data-act="open"><span style="color:var(--acc)">◆</span> Log Lens · <b>' +
     countUnmutedErrorGroups(getView()) + '</b> nhóm lỗi · ' +
     getView().gaps.filter((gap) => gap.cause !== 'background').length + ' khoảng lặng' +
-    (facetCount ? ' · <b style="color:var(--acc)">' + facetCount + ' bộ lọc</b>' : '') + '</div>';
+    (facetCount ? ' · <b style="color:var(--acc)">' + facetCount + ' bộ lọc</b>' : '') +
+    versionPillNote(LENS_RANK) + '</div>';
 }
 
 function mountPanel() {
@@ -416,6 +417,7 @@ function mountPanel() {
     '<header class="fll-hd"><span class="fll-dot"></span>' +
     '<div><div class="fll-tt">Feedback Log Lens</div><div class="fll-sub"></div></div>' +
     '<div class="fll-hd-sp"></div>' +
+    versionChipHtml(LENS_RANK) +
     '<button class="fll-ico" data-act="rescan" data-tip="Quét lại (khi đổi tab log)">⟳</button>' +
     '<button class="fll-ico" data-act="minimize" data-tip="Thu nhỏ (Esc)">–</button>' +
     // '<button class="fll-ico" data-act="close" data-tip="Đóng hẳn — Alt+L để mở lại">×</button>' +
@@ -568,6 +570,13 @@ function handleLensClick(event) {
   }
   if (action === 'close') return closeLens();
   if (action === 'closeSheet') return closeSheet();
+  if (action === 'showChangelog') {
+    renderChangelogSheet(LENS_RANK);
+    // Đã xem thì tắt chấm ngay, không đợi lần vẽ lại header sau.
+    const dot = hit.querySelector('.fll-ver-dot');
+    if (dot && !newerSiblingBuild(LENS_RANK)) dot.remove();
+    return undefined;
+  }
   if (action === 'json') return renderJsonSheet(Number(value));
   if (action === 'payload') {
     const reqIndex = hit.dataset.req === '' ? null : Number(hit.dataset.req);
@@ -599,6 +608,23 @@ function handleLensClick(event) {
   if (action === 'saveTemplate') {
     if (!saveCurrentFilterAsTemplate(tabUiState.templateName)) return undefined;
     tabUiState.templateName = '';
+    return renderTab();
+  }
+  if (action === 'traceFill') {
+    tabUiState.traceQuery = tabUiState.traceQuery === value ? '' : value;
+    return renderTab();
+  }
+  if (action === 'afterSubmit') {
+    // Bấm lại khi đang bật = tắt, như chip cửa sổ thời gian.
+    const from = Number(value) || 0;
+    const isOn = lensState.filter.timeFrom === from && !lensState.filter.windowPreset;
+    setTimeWindowPreset(0);
+    if (!isOn && from) {
+      lensState.filter.timeFrom = from;
+      lensState.filter.timeTo = lensState.data.lastTs;
+    }
+    lensState.filter.hideOthers = true;
+    applyFilter(hasAnyTimeRange());
     return renderTab();
   }
   if (action === 'setWindow') {
@@ -867,6 +893,22 @@ function handleLensInput(event) {
     });
     return;
   }
+  // Truy vết quét cả log mỗi lần gõ (~10–20ms trên 9713 dòng) — debounce như các ô danh sách.
+  if (target.id === 'fll-traceq') {
+    tabUiState.traceQuery = target.value;
+    debounceInput('traceQuery', LIST_INPUT_DEBOUNCE_MS, () => {
+      const list = document.getElementById('fll-trace-list');
+      if (list) list.innerHTML = renderTraceResult();
+      // Chỉ vẽ lại danh sách nên badge của tiêu đề phải tự sửa, không thì vẫn ghi "chưa đặt" khi đã có kết quả.
+      const badge = document.querySelector('.fll-sec[data-sec="Truy vết feature"] .fll-secbdg');
+      const trace = buildFeatureTrace(lensState.data.entries, tabUiState.traceQuery);
+      if (badge) {
+        badge.textContent = trace ? trace.total + ' dòng' : 'chưa đặt';
+        badge.className = 'fll-secbdg' + (trace ? ' act' : '');
+      }
+    });
+    return;
+  }
   if (target.id === 'fll-modq') {
     tabUiState.moduleQuery = target.value;
     debounceInput('moduleQuery', LIST_INPUT_DEBOUNCE_MS, () => {
@@ -929,6 +971,9 @@ function startLens(startMinimized) {
   startPageWatcher();
 }
 
+// Ghi giờ build lên thẻ html TRƯỚC mọi thứ, kể cả khi bản này sẽ thua quyền: bản thắng cần biết bản còn
+// lại có mới hơn mình không (03l-version).
+publishBuildStamp(LENS_RANK);
 if (hasLogRows()) startLens(false);
 // Chạy cả khi chưa gắn được: điều hướng trong SPA không tải lại tài liệu, watcher này là thứ duy nhất
 // biết được "vừa vào một feedback detail mới".

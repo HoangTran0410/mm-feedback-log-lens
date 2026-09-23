@@ -91,3 +91,18 @@ nói cho trình kiểm biết rằng phần tử đang thao tác là ô nhập.
 `build.sh` nối mọi file trong `src/` theo thứ tự tên, nên thêm module chỉ cần đặt tên đúng chỗ.
 Hai file trong `test/` không phải test: `test/fixture.js` sinh log bịa cho bộ test, `test/demo-log.js`
 sinh log bịa **to hơn nhiều** để chụp ảnh cho README.
+
+## Bản build và "Có gì mới"
+
+`build.sh` gọi `tools/build-stamp.js` trước khi nối: băm `src/*.js` (trừ `00-build.js`) + `CHANGELOG.md`,
+sinh `src/00-build.js` (gitignore) chứa `LENS_BUILD = { hash, builtTs, changes }`. `builtTs` nhớ trong
+`extension/build-stamp.json` (commit) và chỉ đổi khi mã băm đổi — đo: build hai lần liên tiếp ra
+`lens.js` cùng md5. Cố ý KHÔNG dùng hash git: artifact được commit cùng commit với mã nguồn, lúc build
+chưa có hash của commit đó.
+
+Panel (`03l-version.js`): chip giờ build ở header, bấm mở tấm "Có gì mới" (3 ngày gần nhất). Chấm báo khi
+(1) chưa xem bản này (`localStorage['fll-seen-build']`) hoặc (2) bản còn lại cùng tab build SAU bản đang
+chạy — mỗi bản ghi `data-fll-build-<hạng>` lên thẻ html ngay lúc nạp, kể cả bản sẽ thua quyền. Không gọi
+mạng. Thử tay trên trang demo: chip có chấm, bấm ra 12 mục / 3 ngày, chấm tắt. Ca (2) trên trang admin
+thật (bản trang nạp SAU khi bản extension đã vẽ header) **CHƯA XÁC MINH**: chip vẽ lúc mount, pill tính
+lại mỗi lần thu gọn.

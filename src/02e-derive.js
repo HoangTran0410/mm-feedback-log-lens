@@ -31,6 +31,8 @@ function deriveStats(entries, gaps, httpStats) {
     miniAppErrors: buildMiniAppErrors(entries),
     configs: buildConfigs(entries, httpCalls),
     environment: buildEnvironment(entries, httpCalls),
+    home: buildHome(entries, httpCalls),
+    widgets: buildWidgets(entries),
   };
 }
 
@@ -41,6 +43,8 @@ function attachInsights(data) {
   data.correlationValueSet = new Set(data.correlations.map((bucket) => bucket.value));
   data.sessions = buildSessions(data.entries);
   data.feedback = readFeedbackContext();
+  // Của CẢ LOG, không theo bộ lọc: "log này chứa lần gửi trước" là tính chất của file.
+  data.feedbackSubmits = buildFeedbackSubmits(data.entries);
   // Các phép kiểm (02n) cần phiên và cả log, nên chạy sau cùng, một lần cho mỗi lần quét.
   data.checks = runChecks(data);
   return data;

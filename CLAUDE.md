@@ -22,6 +22,8 @@ sau, hoặc đo rồi mới viết, hoặc dán nhãn **CHƯA XÁC MINH** ngay t
 | khối "Kết luận", phép kiểm mới (`02n`) | `docs/notes/ket-luan.md` | chỉ quan sát, không nguyên nhân; thêm phép kiểm chỉ khi đã tìm ra bug thật bằng đường đó |
 | máy, hệ điều hành, bản app, `ENV_WATCHED_FIELDS` | `docs/notes/may-va-moi-truong.md` | ba nguồn điền chỗ trống, không cộng dồn; danh sách trắng; tên máy trùng mã model |
 | miniapp: lỗi tự báo, version, bản build | `docs/notes/miniapp.md` | `MiniAppErrorContext` ghi ba loại dòng; đường đi bản build từ `diffChange` |
+| mục Home: `home_version`, key_load, call cornerstone `/v1/home`, widget DTMM | `docs/notes/home.md` | `redesign26` = LiteHome, không có DTMM; `/v1/home` là call cornerstone, `version` trong body là hằng số của app |
+| widget RN, lần gửi feedback trước, truy vết feature | `docs/notes/widget-va-truy-vet.md` | bỏ dòng "dropped (invalid payload)"; dòng gửi cuối là của chính feedback; "timeout" trơn là báo oan |
 | parse dòng log: JSON nhiều dòng, mã lỗi, log nối đôi, tên bước | `docs/notes/doc-log.md` | không nhập gì vào `entry.raw`; chỉ dòng có giờ mới bỏ phiếu "nối đôi" |
 | khối ticket | `docs/notes/ticket.md` | chỉ sự kiện có giờ, không payload thô; macOS chặn dán vào Terminal — không phải lỗi tool |
 | CSS, mục đóng/mở, tooltip, minimap, mũi tên, xuyên thấu, tấm trượt | `docs/notes/giao-dien.md` | một accent; `data-tip` không `title`; sticky đo bằng số; badge ngoài khoá nhớ |
@@ -36,6 +38,9 @@ Thiết kế: `docs/superpowers/specs/`; kế hoạch thực thi: `docs/superpow
 ## Luật bất biến (phá là hỏng thật)
 
 Mỗi luật một dòng; lý do và số đo nằm trong ghi chú tương ứng.
+
+- **Đổi gì người dùng THẤY được thì thêm một dòng vào `CHANGELOG.md`** (trên cùng, dưới `## YYYY-MM-DD`), viết
+  cho người dùng tool. Panel hiện nó ở tấm "Có gì mới". → `build.md`
 
 - **Không commit log thật, không chụp ảnh trang thật.** `.gitignore` chặn `*.yml`, `*.log`, `*.har`,
   `*.png`; ngoại lệ duy nhất là `docs/*.png` chụp trên log bịa của `test/demo-log.js`. → `build.md`
@@ -77,6 +82,7 @@ phải test: `test/fixture.js` sinh log bịa tối thiểu cho bộ test, `test
 
 | File | Việc |
 |---|---|
+| `src/00-build.js` | SINH TỰ ĐỘNG bởi `tools/build-stamp.js` (không commit): `LENS_BUILD` = mã băm, giờ build, vài ngày của `CHANGELOG.md` |
 | `src/01-analyzer.js` | đọc DOM → entry có cấu trúc, phiên, gom chữ ký, ghép HTTP, `httpStats`, tính gap |
 | `src/02a-insights.js` | thời lượng, ID liên kết, phiên app, metadata feedback |
 | `src/02b-payload.js` | tách khối JSON trong dòng log; lớp `k=v` dùng chung cho tracker lẫn Grafana |
@@ -92,6 +98,9 @@ phải test: `test/fixture.js` sinh log bịa tối thiểu cho bộ test, `test
 | `src/02l-bundle.js` | dòng nạp bundle: bản build, đường vá của miniapp |
 | `src/02m-miniapp-error.js` | lỗi do chính miniapp báo về (`MiniAppErrorContext`) |
 | `src/02n-checks.js` | thư viện phép kiểm → khối "Kết luận"; xếp nhóm lỗi theo độ hiếm |
+| `src/02o-home.js` | màn Home nào (`home_version`), lượt tải, block đã hiện, widget DTMM, call `/v1/home` |
+| `src/02p-widgets.js` | vòng đời widget RN (tracker `widget_react_native` + container iOS); các lần gửi feedback trong log |
+| `src/02q-trace.js` | truy vết một appId / featureCode qua từng tầng, nói ra tầng nào không có gì |
 | `src/03a-state.js` | hằng dùng chung, `lensState`, tắt tiếng chữ ký, hàm định dạng giờ/ngày |
 | `src/03b-nav.js` | nhảy tới dòng log, duyệt kết quả khớp, thanh điều hướng dưới |
 | `src/03c-filter.js` | lõi bộ lọc: biến điều kiện thành hàm, lọc tập dòng, dựng view |
@@ -103,6 +112,7 @@ phải test: `test/fixture.js` sinh log bịa tối thiểu cho bộ test, `test
 | `src/03i-sections.js` | biến `.fll-sec` thành mục đóng/mở được, nhớ trạng thái qua `localStorage` |
 | `src/03j-tooltip.js` | tooltip tự vẽ cho `data-tip` |
 | `src/03k-xray.js` | đọc xuyên qua panel khi chuột ở trên bảng log |
+| `src/03l-version.js` | giờ build ở header, tấm "Có gì mới", chấm báo khi có bản mới / bản còn lại cùng tab mới hơn |
 | `src/04-sheet.js` | tấm trượt chi tiết: payload JSON và chuỗi theo ID |
 | `src/04-tabs.js` | nội dung 5 tab, khối "Kết luận" |
 | `src/05-boot.js` | gắn panel, uỷ quyền sự kiện, watcher trang, quyền sở hữu |

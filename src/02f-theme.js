@@ -75,6 +75,15 @@ const PANEL_CSS = [
   'cursor:pointer;font-size:15.5px;display:flex;align-items:center;justify-content:center;transition:.14s;',
   'flex:0 0 auto}',
   '.fll-ico:hover{background:var(--bg3);color:var(--txt);border-color:var(--line)}',
+  // Giờ build ở đầu panel: chữ mờ cỡ nhỏ, chấm accent khi có gì mới (xem 03l-version).
+  '.fll-ver{position:relative;height:24px;padding:0 8px;border:1px solid transparent;border-radius:8px;',
+  'background:transparent;color:var(--mut);font:inherit;font-size:11px;cursor:pointer;white-space:nowrap}',
+  '.fll-ver:hover{background:var(--bg3);color:var(--txt);border-color:var(--line)}',
+  '.fll-ver-dot{position:absolute;top:3px;right:2px;width:7px;height:7px;border-radius:50%;background:var(--acc)}',
+  '.fll-chg{margin:0 0 8px;padding-left:18px;font-size:12.5px;line-height:1.55;color:var(--txt)}',
+  '.fll-chg li{margin:3px 0}',
+  '.fll-chg-new{font-style:normal;font-size:10.5px;padding:1px 6px;border-radius:6px;margin-left:6px;',
+  'background:var(--bg3);color:var(--acc)}',
 
   /* ---------- thanh tab ---------- */
   /* Đo đếm trên panel 480px: với gap 3px + padding ngang 7px, bảy tab cần 507px trong khi chỗ chỉ có
@@ -417,6 +426,8 @@ const PANEL_CSS = [
   '.fll-chip.on{background:var(--acc);border-color:var(--acc);color:#fff}',
   /* Chip không còn dòng nào khớp trong ngữ cảnh hiện tại: vẫn bấm được nhưng không đòi nhìn. */
   '.fll-chip.dim{opacity:.42}',
+  // Tầng truy vết không có dòng nào: vẫn hiện (chính "0" là câu trả lời) nhưng lùi về sau.
+  '.fll-rk.dim b{color:var(--mut) !important;font-weight:500}',
   /* Phiên không thấy điểm bắt đầu: viền đứt ở mép trái, đọc ra là "đoạn này bị cắt cụt đầu". Cố ý
      KHÔNG tô accent — accent để dành riêng cho thanh bộ lọc. */
   '.fll-chip-orphan{border-left-style:dashed;border-left-width:2px;border-left-color:var(--mut)}',

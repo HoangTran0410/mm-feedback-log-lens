@@ -9,6 +9,9 @@ cd "$(dirname "$0")"
 
 mkdir -p extension
 
+# Dấu bản build + phần "Có gì mới" (CHANGELOG.md) -> src/00-build.js, trước khi nối và trước tsc.
+node tools/build-stamp.js
+
 {
   echo '(function(){"use strict";'
   cat $(ls src/*.js | sort)

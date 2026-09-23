@@ -211,7 +211,49 @@ function apiCall(api, screen, ok, ms) {
     'ms, mã -2001');
 }
 
+// Mỗi lần browse bắt đầu từ Home: event roothome_* mang home_version, và một call /v1/home — để mục
+// Home trên tab Tổng quan có gì để xem. Hình dạng giống log thật, giá trị bịa.
+function homeVisit() {
+  const keyLoad = String(clock);
+  const root = 'service_name=root_home, screen_name=home, appId=vn.demo.home, key_load=' + keyLoad +
+    ', home_version=redesign26';
+  tracker('roothome_screen_displayed', root + ', type=open_app, duration=' + (300 + (traceSeq * 53) % 700));
+  ['top', 'favorite', 'recommended'].forEach((block) => tracker('roothome_block_viewed', root + ', block=' + block));
+  line('WARNING', '[Module: HTTP] [Method: POST] [URL: https://m.demo.vn/cornerstone-portal-api/v1/home] ' +
+    '[RequestPayload: --encrypted: false --body: {"ref_id":"HomeScreen","api_version":"v2","version":"0.1.9-demo"}]');
+}
+
+// Widget cornerstone trên Home: tracker widget_react_native + dòng container iOS, cho mục Widget RN.
+function homeWidget() {
+  const wt = (stage, rest) => tracker('feature_miniapp_load', 'app_id=vn.demo.goc_home, feature_code=goc_widget, ' +
+    'miniapp_type=widget_react_native, stage=' + stage + (rest ? ', ' + rest : ''));
+  const tag = '[Module: [MiniAppFlow]] [Module: RNAppContainerView] [vn.demo.goc_home][goc_widget][]';
+  wt('miniapp_load_start', 'type=device_start');
+  line('WARNING', tag + '[IOSRNWidgetContainerViewModel@' + (0x351944f0 + traceSeq).toString(16) + '] loadMiniApp start');
+  wt('miniapp_js_render_status', 'duration=' + (120 + (traceSeq * 71) % 400) + ', error_code=0');
+  line('WARNING', '[Module: [MiniAppFlow]] [Module: RNAppContainerView] [BaseContainerView][vn.demo.goc_home]' +
+    '[goc_widget][][RNWidgetAppContainerView] onRenderedState done!');
+  line('WARNING', '[Module: [MiniAppFlow]] [Module: RNAppContainerView] [BaseContainerView][vn.demo.goc_home]' +
+    '[goc_widget][][RNWidgetAppContainerView] [Widget] onContentSizeChanged processed, hostId: vn.demo.goc_home$1, ' +
+    'widgetId: nil, currentSize: (345x0), nextSize: (-1x' + (300 + traceSeq % 80) + ')');
+  if (traceSeq % 2) {
+    line('WARNING', tag + '[IOSRNWidgetContainerViewModel@' + (0x351944f0 + traceSeq).toString(16) +
+      '] Timeout waiting EVENT_ON_JS_LAYOUT -> Trigger clear splash screen blur...', 2000);
+  }
+}
+
+// Dòng mà chính thao tác gửi feedback để lại (MiniAppErrorContext). Log thật mang TRỌN log của lần gửi
+// trước — demo có một lần gửi giữa log và một lần ở cuối.
+function feedbackSubmit() {
+  line('WARNING', '[Module: [MiniAppFlow]] [Module: MiniAppErrorContext] [vn.demo.nentang][DefaultMiniAppErrorContext@1] ' +
+    'report error with params: {issueDesc=demo, source=screenshot, miniAppId=vn.demo.nentang, screenId=Home, ' +
+    'featureCode=tabbar_home, miniAppVersion=0, extraData={"issueType":"feedback"}, questionId=DEMO.1, ' +
+    'issueSuggestLabel=Màn hình trống}  baseParams: {requestId=1, errorCode=, reportId=}', 300);
+}
+
 function browse(count) {
+  homeVisit();
+  homeWidget();
   for (let i = 0; i < count; i += 1) {
     const screen = SCREENS[(traceSeq + i) % SCREENS.length];
     const prev = SCREENS[(traceSeq + i + 6) % SCREENS.length];
@@ -277,6 +319,7 @@ function build() {
   // Một lần mở app nữa vào SÁNG HÔM SAU: log feedback thật có thể trải nhiều ngày (một log production
   // đi 12 ngày, 11 lần mở app), và đó là lúc panel phải in ngày lên mọi mốc, chia ngày trên minimap,
   // chèn hàng đầu ngày ở Diễn biến. Demo một ngày thì không chụp được mấy thứ đó.
+  feedbackSubmit();
   line('INFO', '[Module: NhanRoiDemo] người dùng tắt app, mai mở lại', 22 * 3600000 + 1234567);
   boot(3);
   // Phiên gửi feedback bị "chết theo host" y như log thật: hai host không bao giờ trả lời, host khác vẫn
@@ -305,6 +348,7 @@ function build() {
   line('ERROR', '[Module: NotificationRepository] Request timeout has expired ' +
     '[url=https://m.chet.demo/hydra/v3/user/noti, request_timeout=20000 ms]', 500);
   browse(14);
+  feedbackSubmit();
   return lines.slice();
 }
 

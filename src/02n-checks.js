@@ -368,7 +368,59 @@ function checkNoSuccessResponse(data) {
       stats.requests + ' request, ' + stats.successes + ' response thành công).' };
 }
 
+// Trường máy & môi trường có trong log nhưng KHÔNG có dòng nào trong phiên gửi feedback: giá trị panel
+// đang hiện là của phiên trước, không phải lúc gửi. Bug thật (autoId=5973339): panel ghi "Múi giờ
+// Asia/Ho_Chi_Minh" như sự thật, trong khi giá trị đó thấy lần cuối 09:34:47 — 1h14m trước phiên gửi
+// (10:48:05 → 10:48:25), phiên đó có 0 dòng mang múi giờ (header M-Timezone chỉ ghi ở request GET), và
+// tester đã đổi máy sang Asia/Bangkok. Mọi trường khác đều có 4–8 dòng trong phiên gửi. Đi tìm bug theo
+// con số đó mất hai vòng.
+// Trả về [{ field, value, index, ts }] — value/index/ts là của lần CUỐI thấy trong cả log.
+function envStaleFields(data, session) {
+  const env = data.environment;
+  if (!env || !env.watched || !session || (data.sessions || []).length < 2) return [];
+  const stale = [];
+  env.watched.forEach((field) => {
+    /** @type {{ value: string, index: number, ts: number } | null} */
+    let last = null;
+    let inSession = false;
+    field.values.forEach((item) => {
+      (item.indices || []).forEach((index) => {
+        const entry = data.entries[index];
+        if (!entry) return;
+        if (entry.session === session.index) inSession = true;
+        if (!last || index > last.index) last = { value: item.value, index, ts: entry.ts };
+      });
+    });
+    if (last && !inSession) stale.push({ field, value: last.value, index: last.index, ts: last.ts });
+  });
+  return stale;
+}
+
+function checkEnvStale(data, session) {
+  const stale = envStaleFields(data, session);
+  if (!stale.length) return null;
+  return { id: 'env-stale', status: 'unknown', rank: 2, section: 'sum:Máy & môi trường',
+    lines: stale.map((item) => item.index),
+    text: 'Không có trong phiên gửi feedback: ' + stale
+      .map((item) => item.field.label + ' (lần cuối ' + formatClock(item.ts, data) + ': ' + item.value + ')')
+      .join('; ') + ' — giá trị trên panel là của phiên trước.' };
+}
+
+// Log chứa lần gửi feedback TRƯỚC: phần đầu log đã được gửi (và có thể đã được xem) ở feedback khác.
+// Bug thật (autoId=5973339): log mang trọn log của feedback 5973289, kể cả dòng gửi lúc 10:04:37 — đọc cả
+// log là đọc lại chuyện cũ, và "múi giờ Asia/Ho_Chi_Minh" nằm ở chính phần cũ đó. Đọc 02p.
+function checkPriorFeedback(data) {
+  const prior = data.feedbackSubmits ? data.feedbackSubmits.prior : [];
+  if (!prior.length) return null;
+  const last = prior[prior.length - 1];
+  return { id: 'prior-feedback', status: 'unknown', rank: 1, lines: prior.map((item) => item.index),
+    text: 'Log chứa ' + prior.length + ' lần gửi feedback trước (' + prior
+      .map((item) => formatClock(item.ts, data) + (item.label ? ' · ' + item.label : '')).join('; ') +
+      ') — phần trước ' + formatClock(last.ts, data) + ' đã được gửi ở feedback khác.' };
+}
+
 const CHECKS = [
+  { id: 'prior-feedback', run: checkPriorFeedback },
   { id: 'no-success-response', run: checkNoSuccessResponse },
   { id: 'host-reach', run: checkHostReach },
   { id: 'pending-at-shot', run: checkPendingAtShot },
@@ -376,6 +428,7 @@ const CHECKS = [
   { id: 'auth-refresh', run: checkAuthRefresh },
   { id: 'miniapp-error', run: checkMiniAppError },
   { id: 'app-changed', run: checkAppChanged },
+  { id: 'env-stale', run: checkEnvStale },
   { id: 'duplicated-log', run: checkDuplicatedLog },
   { id: 'crash', run: checkCrash },
   { id: 'time-order', run: checkTimeOrder },
@@ -383,6 +436,7 @@ const CHECKS = [
 
 // Nhãn ngắn cho thanh duyệt khi bấm một dòng ✗ ("1/5 · host chết").
 const CHECK_LABELS = {
+  'prior-feedback': 'lần gửi trước',
   'no-success-response': 'không ghi response',
   'host-reach': 'host chết',
   'pending-at-shot': 'treo lúc chụp màn',
@@ -390,6 +444,7 @@ const CHECK_LABELS = {
   'auth-refresh': 'refresh token',
   'miniapp-error': 'lỗi miniapp',
   'app-changed': 'đổi giữa log',
+  'env-stale': 'giá trị cũ',
   'duplicated-log': 'log nối đôi',
   crash: 'crash',
   'time-order': 'timestamp lùi',

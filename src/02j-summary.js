@@ -49,6 +49,14 @@ function summaryEnvironment(data) {
     .filter(miniAppChangedBuild)
     .map((app) => app.appId + ' ' + miniAppBuildPath(app))
     .join(' · '));
+  // Màn Home quyết định block nào có mặt — thiếu dòng này thì câu "sao Home không hiện X" đi lạc.
+  const home = data.home;
+  if (home && home.available) {
+    out += summaryLine('Home', [home.versions.map((item) => homeVersionLabel(item.value)).join(' → '),
+      home.api.calls ? home.api.calls + ' call cornerstone /v1/home' + (home.api.failed ? ' (' + home.api.failed + ' lỗi)' : '') : '',
+      home.dtmm.length ? 'widget DTMM: ' + home.dtmm.map((item) => item.value).join(', ') : '',
+    ].filter(Boolean).join(' · '));
+  }
   out += summaryLine('Mạng', context.Network);
   out += summaryLine('Màn / tính năng', [context.Feature, context.ScreenID, context.MiniApp]
     .filter(Boolean).join(' · '));

@@ -91,7 +91,9 @@ function loadLens() {
     'renderTraceFailSection,isBadHttpCall,setTimeWindowPreset,isWindowPresetActive,' +
     'formatWindowLabel,retargetTimeWindow,extractDurations,renderCorrelationList,' +
     'filterByLevel,miniAppBuildPath,parseBundleExec,formatClock,formatStamp,formatHeaderSubtitle,' +
-    'renderDayRuler,runChecks,hostStats,feedbackSession,rankGroupsByRarity,focusSession};';
+    'renderDayRuler,runChecks,hostStats,feedbackSession,rankGroupsByRarity,focusSession,' +
+    'LENS_BUILD,versionChipHtml,versionPillNote,newerSiblingBuild,publishBuildStamp,renderChangelogSheet,' +
+    'isBuildUnseen,buildFeatureTrace,renderTraceResult,renderTraceSection,renderWidgetSection};';
   const wired = src.replace(/\n\}\)\(\);\s*$/, '\n' + exportLine + '\n})();\n');
   if (wired === src) throw new Error('khong chen duoc dong export vao IIFE cua extension/lens.js');
   (0, eval)(wired);
@@ -2187,6 +2189,56 @@ check('RAM va bo nho hien o hang Doi may theo GB, khong them hang moi', () => {
   ok(muc.indexOf('>RAM<') < 0 && muc.indexOf('>Bộ nhớ<') < 0, 'khong duoc them hang rieng cho RAM / bo nho');
 });
 
+// Log production 5973339 (iPhone 14 Pro, máy 256 GB): iOS ghi bộ nhớ theo KB, RAM vẫn MB — panel từng
+// ghi "Tổng bộ nhớ 244014 GB". Số trên dòng dưới lấy đúng độ lớn thật, không có dữ liệu người dùng.
+check('bo nho tren iOS ghi theo KB thi doi ve MB, khong ra "244014 GB"', () => {
+  const luu = rows;
+  rows = ['2026-01-02 10:00:00:010 GMT+07:00 INFO    [Module: GiaLapDb] MomoDatabase init OK',
+    '2026-01-02 10:00:00:200 GMT+07:00 INFO    [Module: DeviceInfo] Performance info: high-end || ram: 5662 || ' +
+    'freeStorage: 20844908 || totalStorage: 249869908 '].map(makeRow);
+  scan();
+  const env = L.lensState.data.environment;
+  eq(env.ram, 5662, 'RAM van la MB');
+  eq(env.storageTotal, 244014, 'tong bo nho doi KB -> MB');
+  const html = L.renderSummaryTab();
+  ok(html.indexOf('trống 20/238 GB') >= 0, 'bo nho theo GB: ' + (html.match(/trống [^<]*/) || [''])[0]);
+  ok(html.indexOf('244014 GB') < 0 && L.buildTicketSummary(L.lensState.data).indexOf('244014 GB') < 0,
+    'khong con con so sai tren panel lan ticket');
+  rows = luu;
+  scan();
+});
+
+// Log production 5973339: "Múi giờ Asia/Ho_Chi_Minh" thấy lần cuối 09:34:47, phiên gửi feedback (10:48)
+// có 0 dòng mang nó vì header M-Timezone chỉ ghi ở request GET — trong khi tester đã đổi máy sang
+// Asia/Bangkok. Panel hiện nó như sự thật và dắt người đọc đi lạc hai vòng.
+check('truong khong co trong phien gui feedback thi bao la gia tri cu', () => {
+  const luu = rows;
+  const dongHeader = (gio, header) => '2026-01-02 ' + gio + ':500 GMT+07:00 WARNING [Module: HTTP] [Method: GET] ' +
+    '[URL: https://api.demo/vi/x] [RequestPayload: --encrypted: false --body: null --encryptedBody:  --header: ' +
+    header + ']';
+  rows = [
+    '2026-01-02 09:34:00:010 GMT+07:00 INFO    [Module: GiaLapDb] MomoDatabase init OK',
+    dongHeader('09:34:47', '{"M-Timezone":"Asia/Ho_Chi_Minh","lang":"vi"}'),
+    '2026-01-02 10:48:05:010 GMT+07:00 INFO    [Module: GiaLapDb] MomoDatabase init OK',
+    dongHeader('10:48:16', '{"lang":"vi"}'),
+  ].map(makeRow);
+  scan();
+  const r = L.lensState.data.checks.results.find((x) => x.id === 'env-stale');
+  ok(r && r.status === 'unknown', 'phai co dong ? gia tri cu');
+  ok(r.text.indexOf('Múi giờ (lần cuối 09:34:47: Asia/Ho_Chi_Minh)') >= 0, 'noi ro lan cuoi thay: ' + r.text);
+  ok(r.text.indexOf('Ngôn ngữ') < 0, 'truong co trong phien gui thi khong bao');
+  ok(L.renderSummaryTab().indexOf('Không có trong phiên gửi feedback, bảng đang hiện giá trị của phiên trước') >= 0,
+    'muc May & moi truong phai noi ra');
+  ok(L.buildTicketSummary(L.lensState.data).indexOf('Không có trong phiên gửi feedback: Múi giờ') >= 0,
+    'ticket mang dong ? nay');
+  // Một phiên thì không có "phiên trước" để nói.
+  rows = rows.slice(0, 2);
+  scan();
+  ok(!L.lensState.data.checks.results.some((x) => x.id === 'env-stale'), 'log mot phien thi im');
+  rows = luu;
+  scan();
+});
+
 check('devicePerformanceV2 khac v1 thi hien ca hai', () => {
   const env = L.lensState.data.environment;
   eq(env.performance, 'high-end', 'v1');
@@ -2773,6 +2825,246 @@ check('ticket cua log nhieu ngay mo dau bang dong "Log trai N ngay"', () => {
   const ticket = L.buildTicketSummary(L.lensState.data);
   ok(ticket.indexOf('Log trải 2 ngày (02/01 → 03/01/2026)') >= 0, 'thieu dong khai so ngay:\n' + ticket.slice(0, 400));
   ok(ticket.indexOf('03/01 08:15:02') >= 0, 'moc "gui luc" phai mang ngay');
+});
+
+/* ------------------------------------------------------------------ mục Home */
+
+// Bug thật (feedback autoId=5973289, 5973339): hỏi "sao widget DTMM không hiện trên Home" và mất hai vòng
+// soi múi giờ lẫn response /v1/home, trong khi mọi event roothome_* của log đều ghi home_version=redesign26
+// — LiteHome, màn không có block DTMM. Dòng dưới tái tạo đúng hình dạng log thật, nội dung bịa.
+const dongHome = (gio, event, them) =>
+  '2026-01-02 ' + gio + ':100 GMT+07:00 INFO    [Module: MoMoTracker] event: ' + event + ' | params: ' +
+  '{service_name=root_home, screen_name=home, appId=vn.momo.home_momo, key_load=17' + gio.replace(/:/g, '') +
+  ', ' + them + '}';
+const dongHomeReq = (gio) =>
+  '2026-01-02 ' + gio + ':200 GMT+07:00 WARNING [Module: HTTP] [Method: POST] ' +
+  '[URL: https://m.mservice.io/cornerstone-portal-api/v1/home] [RequestPayload: --encrypted: false --body: ' +
+  '{"ref_id":"HomeScreen","service_id":"","params":null,"api_version":"v2","version":"0.1.14-gia"} ' +
+  '--header: {"app_code":"5.16.0"}]--exception: none';
+const dongHomeLoi = (gio) =>
+  '2026-01-02 ' + gio + ':300 GMT+07:00 ERROR   [Module: HTTP] [Method: POST] ' +
+  '[URL: https://m.mservice.io/cornerstone-portal-api/v1/home] [ResponsePayload: --error: null]';
+const dongHomeOps =
+  '2026-01-02 11:00:05:400 GMT+07:00 INFO    [Module: MoMoTracker] event: ops_receive_be | params: ' +
+  '{screen_name=TabBarContainer, api=CORNERSTONE_PORTAL_API_V1_HOME, status=success, duration=307.0, ' +
+  'api_path=cornerstone-portal-api/v1/home, trace_id=TRACE-HOME-GIA, payload_sz=66506}';
+
+const logLiteHome = [
+  '2026-01-02 11:00:00:010 GMT+07:00 INFO    [Module: GiaLapDb] MomoDatabase init OK',
+  dongHome('11:00:01', 'roothome_screen_displayed', 'home_version=redesign26, type=open_app, duration=782'),
+  dongHome('11:00:02', 'roothome_block_viewed', 'home_version=redesign26, block=favorite, service_0=gia'),
+  dongHome('11:00:02', 'roothome_block_viewed', 'home_version=redesign26, block=top'),
+  dongHome('11:00:03', 'roothome_component_impressed', 'home_version=redesign26, block=top, component_name=gia'),
+  dongHomeReq('11:00:04'),
+  dongHomeOps,
+  dongHomeReq('11:00:06'),
+  dongHomeLoi('11:00:06'),
+  dongHome('11:00:07', 'roothome_screen_displayed', 'home_version=redesign26, type=back_from_screen'),
+];
+
+check('muc Home doc ra ban Home, call /v1/home va noi ro khong co widget DTMM', () => {
+  L.lensState.data = null;
+  rows = logLiteHome.map(makeRow);
+  scan();
+  const home = L.lensState.data.home;
+  eq(home.versions.length, 1, 'mot ban Home');
+  eq(home.versions[0].value, 'redesign26', 'gia tri nguyen van');
+  eq(home.versions[0].count, 5, 'moi event roothome_* deu mang home_version');
+  eq(home.api.calls, 2, 'hai call /v1/home');
+  eq(home.api.failed, 1, 'mot response loi');
+  eq(home.api.receives.length, 1, 'dong ops_receive_be cua /v1/home');
+  eq(home.api.receives[0].traceId, 'TRACE-HOME-GIA', 'trace_id de nho BE tra');
+  eq(home.cfgVersions[0].value, '0.1.14-gia · api v2', 'version cornerstone trong body request');
+  // key_load: một lượt vào Home = một giá trị. Bấm hàng phải ra đúng MỘT dòng mỗi lượt — bản đầu trỏ cả
+  // mọi event roothome_*, log production 5973339 ghi "26 key_load" mà bấm vào ra 300 dòng.
+  eq(home.loadCount, 4, 'key_load sinh theo gio: 01, 02 (hai dong chung), 03, 07');
+  eq(home.loadIndices.length, home.loadCount, 'moi luot vao Home tro dung mot dong');
+  eq(home.opens.find((item) => item.value === 'open_app').durations.join(','), '782', 'duration cua open_app');
+  eq(home.dtmm.length, 0, 'khong co widget DTMM');
+
+  const html = L.renderSummaryTab();
+  ok(html.indexOf('data-sec="Home"') >= 0, 'phai la mot muc rieng');
+  ok(html.indexOf('LiteHome (redesign26)') >= 0, 'ten doc duoc kem gia tri nguyen van');
+  ok(html.indexOf('không có event') >= 0, 'phai noi ra la khong thay event widget DTMM');
+  ok(html.indexOf('data-label="home_version=redesign26"') >= 0, 'hang ban Home bam duoc de duyet dong');
+  const luot = html.match(/data-lines="([^"]*)" data-label="Lượt vào Home/);
+  ok(luot && luot[1].split(',').length === 4, 'hang luot vao Home tro 4 dong: ' + (luot && luot[1]));
+  ok(html.indexOf('Cấu hình Home') < 0, 'version trong body la cua cornerstone, khong phai cau hinh Home');
+
+  const ticket = L.buildTicketSummary(L.lensState.data);
+  ok(ticket.indexOf('LiteHome (redesign26) · 2 call cornerstone /v1/home (1 lỗi)') >= 0,
+    'ticket phai co dong Home: ' + (ticket.split('\n').find((d) => d.indexOf('Home') >= 0) || ''));
+});
+
+check('muc Home: widget DTMM co event thi hien component va status, doi ban Home thi bao', () => {
+  rows = logLiteHome.concat([
+    dongHome('11:05:00', 'roothome_block_viewed',
+      'home_version=current, block=widget_miniapp, component_name=international_widget, status=success'),
+  ]).map(makeRow);
+  scan();
+  const home = L.lensState.data.home;
+  eq(home.versions.map((item) => item.value).join(','), 'redesign26,current', 'thu tu gap lan dau');
+  eq(home.dtmm[0].value, 'international_widget · success', 'component_name · status');
+  const html = L.renderSummaryTab();
+  ok(html.indexOf('Bản Home đổi ngay trong log này: LiteHome → Home cũ') >= 0, 'phai noi ra doi ban Home');
+  ok(html.indexOf('international_widget · success') >= 0, 'hang widget DTMM');
+});
+renderAll('log co muc Home');
+
+check('muc Home: hang bi chan tran thi nhan thanh duyet noi ro', () => {
+  const nhieu = [];
+  for (let i = 0; i < 320; i += 1) {
+    nhieu.push(dongHome('11:10:00', 'roothome_component_impressed', 'home_version=redesign26, block=top'));
+  }
+  rows = logLiteHome.concat(nhieu).map(makeRow);
+  scan();
+  const html = L.renderSummaryTab();
+  ok(html.indexOf('data-label="home_version=redesign26 · 300/325 dòng đầu"') >= 0,
+    'phai noi ra chi duyet 300/325 dong: ' + (html.match(/data-label="home_version[^"]*"/) || [''])[0]);
+  // 320 dòng thêm chung một key_load: lượt vào Home vẫn là 5, không phình theo số event.
+  eq(L.lensState.data.home.loadIndices.length, 5, 'them event khong them luot vao Home');
+});
+
+check('log khong co event Home thi khong ve muc Home', () => {
+  rows = fixture.build().map(makeRow);
+  scan();
+  eq(L.lensState.data.home.available, false, 'fixture khong co event roothome_*');
+  ok(L.renderSummaryTab().indexOf('data-sec="Home"') < 0, 'khong ve muc rong');
+});
+
+/* ------------------------------------------- widget RN, lần gửi trước, truy vết */
+
+// Hình dạng đúng log production 5973339 (iOS), nội dung bịa. Ba chi tiết tái tạo có chủ đích:
+// "dropped (invalid payload)" phát cho mọi widget (không được đếm là lỗi), tag [null][null][null] (bỏ), và
+// hai dòng gửi feedback — dòng cuối là của chính feedback này.
+const W = (gio, cap, body) => '2026-01-02 ' + gio + ':100 GMT+07:00 ' + cap + ' [Module: [MiniAppFlow]] ' +
+  '[Module: RNAppContainerView] ' + body;
+const WT = (gio, stage, them) => '2026-01-02 ' + gio + ':200 GMT+07:00 INFO    [Module: MoMoTracker] event: ' +
+  'feature_miniapp_load | params: {app_id=vn.momo.cornerstone, feature_code=cornerstone_widget, ' +
+  'miniapp_type=widget_react_native, stage=' + stage + ', ' + them + '}';
+const guiFeedback = (gio) => '2026-01-02 ' + gio + ':575 GMT+07:00 WARNING [Module: [MiniAppFlow]] ' +
+  '[Module: MiniAppErrorContext] [vn.momo.platform][DefaultMiniAppErrorContext@23de0a78] report error with ' +
+  'params: {issueDesc=TEN-NGUOI-DUNG-KHONG-DUOC-LO, source=screenshot, miniAppId=vn.momo.platform, ' +
+  'screenId=Home, featureCode=tabbar_home, miniAppVersion=0, extraData={"issueType":"feedback"}, ' +
+  'questionId=ILL.00003, issueSuggestLabel=Ý tưởng gia}  baseParams: {requestId=1, errorCode=, reportId=}';
+const logWidget = [
+  '2026-01-02 11:00:00:010 GMT+07:00 INFO    [Module: GiaLapDb] MomoDatabase init OK',
+  WT('11:00:01', 'miniapp_load_start', 'type=device_start'),
+  W('11:00:01', 'WARNING', '[vn.momo.cornerstone][cornerstone_widget][][IOSRNWidgetContainerViewModel@351944f0] loadMiniApp start'),
+  W('11:00:02', 'WARNING', '[BaseContainerView][vn.momo.cornerstone][cornerstone_widget][][RNWidgetAppContainerView] onRenderedState done!'),
+  W('11:00:02', 'WARNING', '[BaseContainerView][vn.momo.cornerstone][cornerstone_widget][][RNWidgetAppContainerView] ' +
+    '[Widget] onContentSizeChanged processed, hostId: vn.momo.cornerstone$1, widgetId: nil, currentSize: (345x0), nextSize: (-1x373)'),
+  W('11:00:02', 'WARNING', '[BaseContainerView][vn.momo.bank][trans_result_widget_bank][][RNWidgetAppContainerView] ' +
+    '[Widget] onContentSizeChanged dropped (invalid payload), hostId: vn.momo.cornerstone$1, widgetId: nil'),
+  WT('11:00:02', 'miniapp_js_render_status', 'duration=322, error_code=0'),
+  WT('11:00:03', 'miniapp_render_status', 'duration=4, error_code=-1, error_message=render gia'),
+  W('11:00:04', 'WARNING', '[vn.momo.cornerstone][cornerstone_widget][][IOSRNWidgetContainerViewModel@3a3199f0] ' +
+    'Timeout waiting EVENT_ON_JS_LAYOUT -> Trigger clear splash screen blur...'),
+  W('11:00:04', 'WARNING', '[null][null][null][IOSRNWidgetContainerViewModel@11111111] stopSubtitleUpdate called'),
+  guiFeedback('11:00:05'),
+  '2026-01-02 11:30:00:010 GMT+07:00 INFO    [Module: GiaLapDb] MomoDatabase init OK',
+  '2026-01-02 11:30:01:100 GMT+07:00 WARNING [Module: [MiniAppFlow]] [Module: MiniAppVersionRepository] ' +
+    '[vn.momo.travel][DefaultVersionRepositoryBackend@31204250] checkUpdatedVersion error 500 - B07 No version found',
+  '2026-01-02 11:30:01:200 GMT+07:00 WARNING [Module: [MiniAppFlow]] [Module: MiniAppRepository] ' +
+    '[NetworkMiniAppRepository@1] get version from remote: nullversion?app_id=vn.momo.travel&timeoutRequest=5000 with timeOut: 5000',
+  '2026-01-02 11:30:01:300 GMT+07:00 WARNING [Module: [MiniAppFlow]] [Module: RNAppContainerView] ' +
+    '[vn.momo.cornerstone][cornerstone_widget][][IOSRNWidgetContainerViewModel@3a3199f0] handleTimeoutRamLoading start with delay',
+  guiFeedback('11:30:05'),
+];
+
+check('widget RN: doc so lan nap, render, chieu cao, loi tracker; khong dem dong "dropped"', () => {
+  L.lensState.data = null;
+  rows = logWidget.map(makeRow);
+  scan();
+  const widgets = L.lensState.data.widgets;
+  const cs = widgets.find((w) => w.code === 'cornerstone_widget');
+  ok(cs, 'co widget cornerstone');
+  eq(cs.mounts, 2, 'hai instance @hash');
+  eq(cs.renderDone, 1, 'mot lan render xong');
+  eq(cs.heights.join(','), '373', 'chieu cao tu dong processed');
+  eq(cs.errors.length, 1, 'mot loi tracker error_code != 0');
+  eq(cs.layoutTimeouts.length, 1, 'mot lan cho layout JS qua han');
+  ok(!widgets.some((w) => w.appId === 'null'), 'bo tag [null][null][null]');
+  const bank = widgets.find((w) => w.code === 'trans_result_widget_bank');
+  ok(bank && bank.heights.length === 0 && bank.errors.length === 0, 'dong dropped khong thanh loi hay chieu cao');
+  const html = L.renderSummaryTab();
+  ok(html.indexOf('data-sec="Widget RN"') >= 0, 'muc rieng');
+  ok(html.indexOf('js 322ms') >= 0 && html.indexOf('cao 373') >= 0, 'hang widget co js va chieu cao');
+  ok(html.indexOf('chờ layout JS quá hạn') >= 0 && html.indexOf('lỗi tracker') >= 0, 'hang con canh bao');
+});
+
+check('lan gui feedback truoc: dong ? va chip "sau lan gui truoc", khong lo chu user go', () => {
+  const sub = L.lensState.data.feedbackSubmits;
+  eq(sub.all.length, 2, 'hai dong gui');
+  eq(sub.prior.length, 1, 'dong cuoi la cua chinh feedback nay');
+  const r = L.lensState.data.checks.results.find((x) => x.id === 'prior-feedback');
+  ok(r && r.status === 'unknown' && r.text.indexOf('11:00:05 · Ý tưởng gia') >= 0, 'dong ?: ' + (r && r.text));
+  const html = L.renderSummaryTab();
+  ok(html.indexOf('data-act="afterSubmit"') >= 0, 'co chip sau lan gui truoc');
+  const ticket = L.buildTicketSummary(L.lensState.data);
+  ok((html + ticket).indexOf('TEN-NGUOI-DUNG-KHONG-DUOC-LO') < 0, 'issueDesc la chu user go, khong duoc lo');
+});
+
+check('truy vet feature: noi ra tang nao khong co gi, va khong bao loi oan', () => {
+  const data = L.lensState.data;
+  const khong = L.buildFeatureTrace(data.entries, 'international_widget');
+  eq(khong.total, 0, 'khong dong nao');
+  L.tabUiState.traceQuery = 'international_widget';
+  ok(L.renderTraceResult().indexOf('Log không nhắc tới') >= 0, 'noi thang la khong co');
+
+  const travel = L.buildFeatureTrace(data.entries, 'vn.momo.travel');
+  const lane = (t, id) => t.lanes.find((item) => item.id === id);
+  eq(lane(travel, 'bundle').count, 2, 'hai dong nap bundle');
+  eq(lane(travel, 'bundle').errors.length, 1, 'chi dong B07 la loi — "timeOut: 5000" khong phai loi');
+  eq(lane(travel, 'widget').count, 0, 'container widget 0 dong');
+  L.tabUiState.traceQuery = 'vn.momo.travel';
+  ok(L.renderTraceResult().indexOf('không có dòng nào') >= 0, 'tang 0 dong van hien, ghi ro khong co');
+
+  const cs = L.buildFeatureTrace(data.entries, 'cornerstone_widget');
+  const csErr = lane(cs, 'widget').errors.length;
+  eq(csErr, 1, 'chi "Timeout waiting" la loi — handleTimeoutRamLoading khong phai');
+  eq(L.buildFeatureTrace(data.entries, 'ab'), null, 'duoi 3 ky tu thi chua tra');
+  L.tabUiState.traceQuery = '';
+  ok(L.renderTraceSection().indexOf('data-act="traceFill" data-value="cornerstone_widget"') >= 0,
+    'goi y widget co trong log');
+});
+renderAll('log co widget RN va lan gui truoc');
+
+/* ------------------------------------------------------- bản build, có gì mới */
+
+// Người dùng không có cách nào biết panel vừa đổi — tính năng mới nằm đó mà không ai dùng. Không gọi mạng
+// (README cam kết), nên "mới" = khác bản đã xem lần trước, hoặc bản còn lại cùng tab build sau.
+check('ban build: dau build on dinh, co nhat ky thay doi', () => {
+  const stamp = JSON.parse(fs.readFileSync(path.join(REPO, 'extension/build-stamp.json'), 'utf8'));
+  eq(L.LENS_BUILD.builtTs, stamp.builtTs, 'gio build trong lens.js trung build-stamp.json');
+  eq(L.LENS_BUILD.hash, stamp.hash, 'ma bam');
+  ok(L.LENS_BUILD.changes.length > 0 && L.LENS_BUILD.changes[0].items.length > 0, 'co it nhat mot muc thay doi');
+  ok(L.LENS_BUILD.changes.every((day) => /^\d{4}-\d{2}-\d{2}$/.test(day.date)), 'ngay dang YYYY-MM-DD');
+  ok(L.LENS_BUILD.changes.every((day) => day.items.every((item) => item.indexOf('**') < 0)),
+    'bo dau markdown truoc khi nhung');
+});
+
+check('ban build: chua xem thi co cham bao, xem roi thi tat', () => {
+  localStorage.removeItem('fll-seen-build');
+  ok(L.isBuildUnseen(), 'chua tung xem = moi');
+  ok(L.versionChipHtml(2).indexOf('fll-ver-dot') >= 0, 'chip co cham');
+  ok(L.versionPillNote(2).indexOf('bản mới') >= 0, 'pill noi co ban moi');
+  L.renderChangelogSheet(2);
+  ok(!L.isBuildUnseen(), 'mo "Co gi moi" la danh dau da xem');
+  ok(L.versionChipHtml(2).indexOf('fll-ver-dot') < 0, 'chip het cham');
+  eq(L.versionPillNote(2), '', 'pill im');
+});
+
+check('ban build: ban con lai cung tab build sau thi bao co ban moi hon', () => {
+  const html = document.documentElement;
+  L.publishBuildStamp(2);
+  html.setAttribute('data-fll-build-1', String(L.LENS_BUILD.builtTs - 1000));
+  eq(L.newerSiblingBuild(2), 0, 'ban trang cu hon thi im');
+  html.setAttribute('data-fll-build-1', String(L.LENS_BUILD.builtTs + 3600000));
+  eq(L.newerSiblingBuild(2), L.LENS_BUILD.builtTs + 3600000, 'ban trang moi hon');
+  ok(L.versionPillNote(2).indexOf('có bản mới hơn') >= 0, 'pill noi co ban moi hon');
+  ok(L.versionChipHtml(2).indexOf('fll-ver-dot') >= 0, 'da xem changelog van con cham vi dang chay ban cu');
+  html.removeAttribute('data-fll-build-1');
 });
 
 // log rỗng

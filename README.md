@@ -28,6 +28,8 @@ theo **hạng**: bản extension hạng 2, bản nhúng trong trang hạng 1 —
 nào nạp trước**, bản thua tự gỡ panel và dừng hẳn trong vòng một nhịp watcher. Nên cứ `./build.sh` rồi
 bấm reload extension là thấy bản mới, không cần trang gỡ bản cũ ra. Xem [CLAUDE.md](CLAUDE.md).
 
+Giờ build nằm ở đầu panel; có chấm là có bản mới — bấm vào xem có gì mới.
+
 Phím tắt: `Alt+L` mở lại panel đã đóng, `n` / `p` đi tới lui giữa các dòng đang duyệt, `Esc` thu panel về pill.
 
 ## Nhìn thử
