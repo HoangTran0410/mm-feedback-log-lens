@@ -2,8 +2,8 @@
 // @ts-check
 // SINH TỰ ĐỘNG bởi tools/build-stamp.js (build.sh gọi) — đừng sửa tay, không commit.
 const LENS_BUILD = {
-  "hash": "94990275",
-  "builtTs": 1790140367434,
+  "hash": "c29a3d68",
+  "builtTs": 1790148505011,
   "changes": [
     {
       "date": "2026-09-23",
@@ -1790,23 +1790,29 @@ const PANEL_CSS = [
   'transparent 57% 71%,var(--acc) 71% 84%,transparent 84%)}',
 
   /* ---------- header ---------- */
-  '.fll-hd{display:flex;align-items:center;gap:10px;padding:14px 16px;cursor:grab;user-select:none;',
+  '.fll-hd{display:flex;align-items:center;gap:8px;padding:14px 16px;cursor:grab;user-select:none;',
   'background:linear-gradient(180deg,#241f31,#1a1723);border-bottom:1px solid var(--line);flex:0 0 auto}',
   '.fll-hd:active{cursor:grabbing}',
   '.fll-dot{width:9px;height:9px;border-radius:50%;background:var(--acc);box-shadow:0 0 12px var(--acc);',
   'flex:0 0 auto}',
   '.fll-tt{font-size:15px;font-weight:650;letter-spacing:.2px}',
-  '.fll-sub{font-size:12.5px;color:var(--mut);margin-top:2px}',
+  // 12px + gap 8px của header: đo trên trang demo, panel 480px, phụ đề cần 356px mà chỉ có 341px ở 12.5px /
+  // gap 10px — cụm cuối ("12 khoảng lặng") bị cắt thành "12 khoảng…".
+  '.fll-sub{font-size:12px;color:var(--mut);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+  // min-width:0 để khối chữ của header CO được trong flex, không thì phụ đề nowrap đẩy nút ra ngoài panel.
+  '.fll-hd-txt{min-width:0;flex:0 1 auto}',
+  '.fll-hd .fll-ico{flex:0 0 auto}',
   '.fll-hd-sp{flex:1}',
   '.fll-ico{width:28px;height:28px;border:1px solid transparent;border-radius:8px;color:var(--mut);',
   'cursor:pointer;font-size:15.5px;display:flex;align-items:center;justify-content:center;transition:.14s;',
   'flex:0 0 auto}',
   '.fll-ico:hover{background:var(--bg3);color:var(--txt);border-color:var(--line)}',
   // Giờ build ở đầu panel: chữ mờ cỡ nhỏ, chấm accent khi có gì mới (xem 03l-version).
-  '.fll-ver{position:relative;height:24px;padding:0 8px;border:1px solid transparent;border-radius:8px;',
-  'background:transparent;color:var(--mut);font:inherit;font-size:11px;cursor:pointer;white-space:nowrap}',
+  '.fll-ver{position:relative;height:20px;padding:0 10px 0 6px;margin-left:6px;vertical-align:2px;',
+  'border:1px solid transparent;border-radius:6px;background:transparent;color:var(--mut);font:inherit;',
+  'font-size:11px;font-weight:400;letter-spacing:0;cursor:pointer;white-space:nowrap}',
   '.fll-ver:hover{background:var(--bg3);color:var(--txt);border-color:var(--line)}',
-  '.fll-ver-dot{position:absolute;top:3px;right:2px;width:7px;height:7px;border-radius:50%;background:var(--acc)}',
+  '.fll-ver-dot{position:absolute;top:2px;right:2px;width:6px;height:6px;border-radius:50%;background:var(--acc)}',
   '.fll-chg{margin:0 0 8px;padding-left:18px;font-size:12.5px;line-height:1.55;color:var(--txt)}',
   '.fll-chg li{margin:3px 0}',
   '.fll-chg-new{font-style:normal;font-size:10.5px;padding:1px 6px;border-radius:6px;margin-left:6px;',
@@ -5914,7 +5920,7 @@ function enableDragAndResize(panel, header, edgeGrip, cornerGrip) {
   }
 
   header.addEventListener('mousedown', (event) => {
-    if (event.target.closest('.fll-ico')) return;
+    if (event.target.closest('.fll-ico, .fll-ver')) return;
     beginInteraction('move', event);
   });
   edgeGrip.addEventListener('mousedown', (event) => beginInteraction('edge', event));
@@ -8808,14 +8814,18 @@ function switchTab(tabId) {
 
 // Ngày đứng ĐẦU phụ đề, kể cả log một ngày: người đọc từng nhìn một log 12 ngày mà tưởng là một ngày
 // vì không chỗ nào trên panel ghi ngày. Log nhiều ngày ghi cả khoảng lẫn số ngày.
-function formatHeaderSubtitle(data) {
+// isFull: bản đầy đủ cho chú giải. Phụ đề trên header là bản NGẮN và luôn một dòng: log nhiều ngày thì bỏ năm
+// và "(N ngày)" — thước ngày trên minimap đã nói điều đó. Bản cũ ghi "22/09 → 23/09/2026 (2 ngày) · 5365 dòng ·
+// 6 phiên · 19 lỗi · 56 khoảng lặng", thêm chip giờ build là xuống hai dòng và đẩy lệch cả header.
+function formatHeaderSubtitle(data, isFull) {
   // Phải trừ phần "app xuống nền" y hệt thẻ thống kê ở Tổng quan. Đo trên log thật 9363 dòng: phụ đề
   // ghi 34 trong khi thẻ ghi 28 — hai con số cho cùng một thứ, người đọc không biết tin cái nào.
   const gaps = data.gaps.filter((gap) => gap.cause !== 'background');
   const background = data.gaps.length - gaps.length;
   const days = !data.firstTs ? ''
     : data.multiDay
-      ? formatDate(data.firstTs).slice(0, 5) + ' → ' + formatDate(data.lastTs) + ' (' + data.dayCount + ' ngày) · '
+      ? formatDate(data.firstTs).slice(0, 5) + ' → ' +
+        (isFull ? formatDate(data.lastTs) + ' (' + data.dayCount + ' ngày)' : formatDate(data.lastTs).slice(0, 5)) + ' · '
       : formatDate(data.firstTs) + ' · ';
   return days + data.entries.length + ' dòng · ' + data.sessionCount + ' phiên · ' +
     data.levels.ERROR + ' lỗi · ' + gaps.length + ' khoảng lặng' +
@@ -8844,6 +8854,8 @@ function focusSession(index) {
 
 function refreshHeader() {
   lensState.el.sub.textContent = formatHeaderSubtitle(lensState.data);
+  // Phụ đề bị cắt bằng dấu … khi panel hẹp: chú giải luôn mang bản đầy đủ.
+  lensState.el.sub.setAttribute('data-tip', formatHeaderSubtitle(lensState.data, true));
 }
 
 // Đếm con của container (O(1)) thay vì querySelectorAll cả tài liệu 8000+ node mỗi 2 giây.
@@ -8976,9 +8988,11 @@ function mountPanel() {
     '<div class="fll-panel">' +
     '<div class="fll-grip"></div>' +
     '<header class="fll-hd"><span class="fll-dot"></span>' +
-    '<div><div class="fll-tt">Feedback Log Lens</div><div class="fll-sub"></div></div>' +
+    // Chip giờ build nằm TRÊN dòng tiêu đề (còn thừa chỗ), không chen vào hàng nút bên phải: đặt ở đó nó
+    // giành bề ngang của phụ đề và đẩy phụ đề xuống hai dòng.
+    '<div class="fll-hd-txt"><div class="fll-tt">Feedback Log Lens' + versionChipHtml(LENS_RANK) + '</div>' +
+    '<div class="fll-sub"></div></div>' +
     '<div class="fll-hd-sp"></div>' +
-    versionChipHtml(LENS_RANK) +
     '<button class="fll-ico" data-act="rescan" data-tip="Quét lại (khi đổi tab log)">⟳</button>' +
     '<button class="fll-ico" data-act="minimize" data-tip="Thu nhỏ (Esc)">–</button>' +
     // '<button class="fll-ico" data-act="close" data-tip="Đóng hẳn — Alt+L để mở lại">×</button>' +

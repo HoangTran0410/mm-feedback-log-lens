@@ -2775,7 +2775,10 @@ check('log hai ngay: dayCount = 2, moi moc gio mang dd/MM', () => {
 });
 check('log hai ngay: phu de ghi khoang ngay va so ngay', () => {
   const sub = L.formatHeaderSubtitle(L.lensState.data);
-  ok(sub.indexOf('02/01 → 03/01/2026 (2 ngày) · ') === 0, 'phu de: ' + sub);
+  // Phụ đề là bản NGẮN (một dòng trên header), bản đầy đủ nằm trong chú giải.
+  ok(sub.indexOf('02/01 → 03/01 · ') === 0, 'phu de ngan: ' + sub);
+  const full = L.formatHeaderSubtitle(L.lensState.data, true);
+  ok(full.indexOf('02/01 → 03/01/2026 (2 ngày) · ') === 0, 'chu giai day du: ' + full);
 });
 check('log hai ngay: tab Dien bien chen hang dau ngay moi khi sang ngay khac', () => {
   L.resetTabUiState();

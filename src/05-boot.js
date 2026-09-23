@@ -247,14 +247,18 @@ function switchTab(tabId) {
 
 // Ngày đứng ĐẦU phụ đề, kể cả log một ngày: người đọc từng nhìn một log 12 ngày mà tưởng là một ngày
 // vì không chỗ nào trên panel ghi ngày. Log nhiều ngày ghi cả khoảng lẫn số ngày.
-function formatHeaderSubtitle(data) {
+// isFull: bản đầy đủ cho chú giải. Phụ đề trên header là bản NGẮN và luôn một dòng: log nhiều ngày thì bỏ năm
+// và "(N ngày)" — thước ngày trên minimap đã nói điều đó. Bản cũ ghi "22/09 → 23/09/2026 (2 ngày) · 5365 dòng ·
+// 6 phiên · 19 lỗi · 56 khoảng lặng", thêm chip giờ build là xuống hai dòng và đẩy lệch cả header.
+function formatHeaderSubtitle(data, isFull) {
   // Phải trừ phần "app xuống nền" y hệt thẻ thống kê ở Tổng quan. Đo trên log thật 9363 dòng: phụ đề
   // ghi 34 trong khi thẻ ghi 28 — hai con số cho cùng một thứ, người đọc không biết tin cái nào.
   const gaps = data.gaps.filter((gap) => gap.cause !== 'background');
   const background = data.gaps.length - gaps.length;
   const days = !data.firstTs ? ''
     : data.multiDay
-      ? formatDate(data.firstTs).slice(0, 5) + ' → ' + formatDate(data.lastTs) + ' (' + data.dayCount + ' ngày) · '
+      ? formatDate(data.firstTs).slice(0, 5) + ' → ' +
+        (isFull ? formatDate(data.lastTs) + ' (' + data.dayCount + ' ngày)' : formatDate(data.lastTs).slice(0, 5)) + ' · '
       : formatDate(data.firstTs) + ' · ';
   return days + data.entries.length + ' dòng · ' + data.sessionCount + ' phiên · ' +
     data.levels.ERROR + ' lỗi · ' + gaps.length + ' khoảng lặng' +
@@ -283,6 +287,8 @@ function focusSession(index) {
 
 function refreshHeader() {
   lensState.el.sub.textContent = formatHeaderSubtitle(lensState.data);
+  // Phụ đề bị cắt bằng dấu … khi panel hẹp: chú giải luôn mang bản đầy đủ.
+  lensState.el.sub.setAttribute('data-tip', formatHeaderSubtitle(lensState.data, true));
 }
 
 // Đếm con của container (O(1)) thay vì querySelectorAll cả tài liệu 8000+ node mỗi 2 giây.
@@ -415,9 +421,11 @@ function mountPanel() {
     '<div class="fll-panel">' +
     '<div class="fll-grip"></div>' +
     '<header class="fll-hd"><span class="fll-dot"></span>' +
-    '<div><div class="fll-tt">Feedback Log Lens</div><div class="fll-sub"></div></div>' +
+    // Chip giờ build nằm TRÊN dòng tiêu đề (còn thừa chỗ), không chen vào hàng nút bên phải: đặt ở đó nó
+    // giành bề ngang của phụ đề và đẩy phụ đề xuống hai dòng.
+    '<div class="fll-hd-txt"><div class="fll-tt">Feedback Log Lens' + versionChipHtml(LENS_RANK) + '</div>' +
+    '<div class="fll-sub"></div></div>' +
     '<div class="fll-hd-sp"></div>' +
-    versionChipHtml(LENS_RANK) +
     '<button class="fll-ico" data-act="rescan" data-tip="Quét lại (khi đổi tab log)">⟳</button>' +
     '<button class="fll-ico" data-act="minimize" data-tip="Thu nhỏ (Esc)">–</button>' +
     // '<button class="fll-ico" data-act="close" data-tip="Đóng hẳn — Alt+L để mở lại">×</button>' +

@@ -63,23 +63,29 @@ const PANEL_CSS = [
   'transparent 57% 71%,var(--acc) 71% 84%,transparent 84%)}',
 
   /* ---------- header ---------- */
-  '.fll-hd{display:flex;align-items:center;gap:10px;padding:14px 16px;cursor:grab;user-select:none;',
+  '.fll-hd{display:flex;align-items:center;gap:8px;padding:14px 16px;cursor:grab;user-select:none;',
   'background:linear-gradient(180deg,#241f31,#1a1723);border-bottom:1px solid var(--line);flex:0 0 auto}',
   '.fll-hd:active{cursor:grabbing}',
   '.fll-dot{width:9px;height:9px;border-radius:50%;background:var(--acc);box-shadow:0 0 12px var(--acc);',
   'flex:0 0 auto}',
   '.fll-tt{font-size:15px;font-weight:650;letter-spacing:.2px}',
-  '.fll-sub{font-size:12.5px;color:var(--mut);margin-top:2px}',
+  // 12px + gap 8px của header: đo trên trang demo, panel 480px, phụ đề cần 356px mà chỉ có 341px ở 12.5px /
+  // gap 10px — cụm cuối ("12 khoảng lặng") bị cắt thành "12 khoảng…".
+  '.fll-sub{font-size:12px;color:var(--mut);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+  // min-width:0 để khối chữ của header CO được trong flex, không thì phụ đề nowrap đẩy nút ra ngoài panel.
+  '.fll-hd-txt{min-width:0;flex:0 1 auto}',
+  '.fll-hd .fll-ico{flex:0 0 auto}',
   '.fll-hd-sp{flex:1}',
   '.fll-ico{width:28px;height:28px;border:1px solid transparent;border-radius:8px;color:var(--mut);',
   'cursor:pointer;font-size:15.5px;display:flex;align-items:center;justify-content:center;transition:.14s;',
   'flex:0 0 auto}',
   '.fll-ico:hover{background:var(--bg3);color:var(--txt);border-color:var(--line)}',
   // Giờ build ở đầu panel: chữ mờ cỡ nhỏ, chấm accent khi có gì mới (xem 03l-version).
-  '.fll-ver{position:relative;height:24px;padding:0 8px;border:1px solid transparent;border-radius:8px;',
-  'background:transparent;color:var(--mut);font:inherit;font-size:11px;cursor:pointer;white-space:nowrap}',
+  '.fll-ver{position:relative;height:20px;padding:0 10px 0 6px;margin-left:6px;vertical-align:2px;',
+  'border:1px solid transparent;border-radius:6px;background:transparent;color:var(--mut);font:inherit;',
+  'font-size:11px;font-weight:400;letter-spacing:0;cursor:pointer;white-space:nowrap}',
   '.fll-ver:hover{background:var(--bg3);color:var(--txt);border-color:var(--line)}',
-  '.fll-ver-dot{position:absolute;top:3px;right:2px;width:7px;height:7px;border-radius:50%;background:var(--acc)}',
+  '.fll-ver-dot{position:absolute;top:2px;right:2px;width:6px;height:6px;border-radius:50%;background:var(--acc)}',
   '.fll-chg{margin:0 0 8px;padding-left:18px;font-size:12.5px;line-height:1.55;color:var(--txt)}',
   '.fll-chg li{margin:3px 0}',
   '.fll-chg-new{font-style:normal;font-size:10.5px;padding:1px 6px;border-radius:6px;margin-left:6px;',

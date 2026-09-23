@@ -152,7 +152,7 @@ function enableDragAndResize(panel, header, edgeGrip, cornerGrip) {
   }
 
   header.addEventListener('mousedown', (event) => {
-    if (event.target.closest('.fll-ico')) return;
+    if (event.target.closest('.fll-ico, .fll-ver')) return;
     beginInteraction('move', event);
   });
   edgeGrip.addEventListener('mousedown', (event) => beginInteraction('edge', event));

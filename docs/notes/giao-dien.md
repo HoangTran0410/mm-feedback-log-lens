@@ -192,3 +192,12 @@ bộ lọc và minimap là TRẠNG THÁI của cả log ("đang nhìn lát nào"
 "dữ liệu đang bị cắt" nổi hơn. Đánh đổi: bật bộ lọc lần đầu / xoá hết thì thanh tab dịch xuống/lên thay vì
 minimap dịch — hiếm. `.fll-bar` có `margin-bottom:4px` + minimap `margin-top:10px` = **14px** (đo): từng dính
 sát nhau, người dùng chỉ ra. Tấm trượt payload vẫn đo `body.offsetTop` nên tự nằm dưới tab, không phủ minimap.
+
+**Header: phụ đề luôn MỘT dòng, chip giờ build nằm trên dòng tiêu đề.** Bản đầu đặt chip giờ build ở hàng nút
+bên phải: nó giành bề ngang của phụ đề, phụ đề xuống hai dòng và chấm báo đè lên chữ (người dùng chụp màn
+báo lại trên log 22/09 → 23/09). Nay: chip nằm ngay sau chữ "Feedback Log Lens" (dòng đó còn thừa chỗ);
+phụ đề `nowrap` + `ellipsis`, khối chữ có `min-width:0` để co được trong flex; log nhiều ngày thì phụ đề
+bỏ năm và "(N ngày)" (thước ngày trên minimap đã nói), bản đầy đủ nằm trong `data-tip` của phụ đề. Đo trên
+trang demo, panel 480px: ở 12.5px / gap 10px phụ đề cần 356px mà chỉ có 341px; ở 12px / gap 8px cần 344px,
+có 344px, header cao 69px. Log thật có số dòng 4 chữ số và "N lần xuống nền" thì phần đuôi có thể vẫn bị
+cắt bằng "…" — chú giải còn đủ. Bộ kéo panel bỏ qua cả `.fll-ver` (không thì nhấn chip là bắt đầu kéo).
