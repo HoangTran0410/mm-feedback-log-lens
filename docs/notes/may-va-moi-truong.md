@@ -106,6 +106,11 @@ khớp máy 256 GB; RAM cùng dòng vẫn MB: `5662`). Coi cả hai là MB thì 
 244014 GB". `envStorageMb` đổi theo độ lớn (> 10 000 000 thì là KB), không theo hệ điều hành. Số liệu đến từ
 SDK đóng nên đơn vị iOS là suy từ độ lớn — **CHƯA XÁC MINH** trong code SDK.
 
+**Đơn vị quyết theo TỔNG của cùng dòng, không xét từng số.** Log 6003384 (2026-10-14, iPhone 14 Pro Max gần đầy):
+`freeStorage: 3822504` (KB ≈ 3,6 GB) cạnh `totalStorage: 249869908`. Bản cũ xét riêng từng số: 3 822 504 dưới
+ngưỡng 10 000 000 nên bị coi là MB — panel và ticket ghi "trống 3733/238 GB". Nay `envStorageMb(value, totalOfLine)`
+đổi cả dòng khi tổng vượt ngưỡng. Có phép thử.
+
 **Trường không có trong phiên gửi feedback thì nói ra** (`envStaleFields` ở 02n, dùng cho cả dòng `?` lẫn
 mục này). Log `5973339`: "Múi giờ Asia/Ho_Chi_Minh" thấy lần cuối 09:34:47, phiên gửi (10:48:05 → 10:48:25)
 có 0 dòng mang nó — header `M-Timezone` chỉ ghi ở request GET — trong khi tester đã đổi sang Asia/Bangkok.

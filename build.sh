@@ -11,6 +11,8 @@ mkdir -p extension
 
 # Dấu bản build + phần "Có gì mới" (CHANGELOG.md) -> src/00-build.js, trước khi nối và trước tsc.
 node tools/build-stamp.js
+# window.fll ở page world cho bản extension (xem tools/agent-bridge.js).
+node tools/agent-bridge.js
 
 {
   echo '(function(){"use strict";'

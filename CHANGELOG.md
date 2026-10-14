@@ -4,6 +4,16 @@ Viết cho NGƯỜI DÙNG tool, không phải cho người sửa code: mỗi dò
 nhúng vài ngày gần nhất vào bản build, panel hiện chúng khi bấm vào giờ build ở đầu panel. Thêm mục mới
 lên TRÊN CÙNG, dưới một dòng `## YYYY-MM-DD`; mỗi mục là một dòng `- `.
 
+## 2026-10-14
+
+- Số dòng AI nhắc tới giờ khớp đúng số dòng trên trang (trước lệch 1: AI nói dòng 4954 thì trên trang là 4955).
+- Prompt **Copy hướng dẫn cho AI** ngắn còn khoảng một nửa (~5.000 ký tự), dán thẳng vào khung chat được.
+- Kết quả trả cho AI gọn hơn hẳn: mỗi câu trả lời có giới hạn ký tự (ô Chạy lệnh AI tối đa ~8000 cho cả lượt, đủ dán thẳng vào chat), dòng log bỏ phần ngày/múi giờ lặp lại, tìm kiếm chỉ hiện đoạn quanh chỗ khớp và gom các dòng lặp thành một hàng. AI lọc được theo luồng `[Flow: …]`.
+- Sửa bộ nhớ trống trên iPhone gần đầy: trước ghi "trống 3733/238 GB", nay ra đúng "trống 3.6/238 GB".
+- Sửa ghép request/response HTTP khi log ghi response trước request vài dòng: trước đây call bị ghép với response của lần gọi sau (có cặp lệch 37 phút) và Kết luận báo oan "request không bao giờ có phản hồi". Câu đó nay ghi "không thấy phản hồi trong log".
+- Bấm **Copy hướng dẫn cho AI** thì hỏi **mô tả lỗi** (dán từ QC / ticket), hoặc copy không kèm mô tả: prompt mang theo mô tả đó và cả câu user viết lúc gửi feedback, để AI tìm đúng lỗi thay vì liệt kê mọi lỗi trong log. Ô nhớ riêng cho từng feedback.
+- Nút **Copy hướng dẫn cho AI** đứng đầu Tổng quan, là nút chính của panel (nút copy tóm tắt ticket lùi về làm nút nhỏ trong khối Kết luận): dán vào một AI agent có công cụ trình duyệt đang mở trang này, nó hỏi thẳng kết quả phân tích của panel (kết luận, nhóm lỗi, call hỏng, diễn biến, truy vết feature, tìm dòng) thay vì tự đọc cả bảng log, rồi chỉ lại đúng dòng bằng chứng trên panel kèm permalink. Prompt mang theo link feedback và kết quả phân tích lúc copy, nên dán cho cả AI không mở được trang (Claude Code, ChatGPT web): nó sẽ đưa lệnh để bạn dán vào nút **▶ Chạy lệnh AI** ngay bên cạnh; bấm chạy là kết quả tự vào clipboard, dán lại cho AI — không cần mở Console.
+
 ## 2026-09-23
 
 - Mục **Home** ở Tổng quan: user đang ở màn Home nào (LiteHome / Home cũ / Home user mới), số lượt vào Home, block đã hiện, widget DTMM, call cornerstone `/v1/home` kèm `trace_id` để nhờ BE tra.

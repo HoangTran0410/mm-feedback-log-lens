@@ -9,7 +9,8 @@ const TIMELINE_PAGE_SIZE = 80;
 
 const tabUiState = { issueLevel: 'all', issueQuery: '', httpOnlyBad: false, httpQuery: '', moduleQuery: '',
   issueLimit: ISSUE_PAGE_SIZE, templateName: '', tlKinds: new Set(), tlQuery: '',
-  tlLimit: TIMELINE_PAGE_SIZE, showNoise: false, traceQuery: '' };
+  tlLimit: TIMELINE_PAGE_SIZE, showNoise: false, traceQuery: '',
+  agentBoxOpen: false, agentInput: '', agentDesc: null };
 
 // Mọi thứ trong tabUiState đều là trạng thái của MỘT feedback đang mở. Sang feedback khác mà còn sót
 // thì danh sách đã bị lọc sẵn bằng câu tìm của log trước, mà thanh bộ lọc không hề báo gì.
@@ -26,6 +27,9 @@ function resetTabUiState() {
   tabUiState.tlLimit = TIMELINE_PAGE_SIZE;
   tabUiState.showNoise = false;
   tabUiState.traceQuery = '';
+  tabUiState.agentBoxOpen = false;
+  tabUiState.agentInput = '';
+  tabUiState.agentDesc = null;
 }
 
 function renderSparkline(indices, color) {
@@ -560,12 +564,33 @@ function renderVerdictActions() {
       escapeHtml(bits.join(' · ')) + '</div>' : '') +
     '<div data-tip="Vấn đề thường nằm ở cuối log. Hoặc kéo thẳng trên minimap để chọn khoảng bất kỳ.">' +
     renderWindowChips(false) + renderAfterSubmitChip(data) + '</div>' +
+    // Hai nút phụ, cố ý nhỏ và trung tính: nút chính của tab là "Copy hướng dẫn cho AI" ở đầu Tổng quan.
     '<div class="fll-row" style="margin-top:9px">' +
-    '<button class="fll-btn pri" data-act="copySummary" data-tip="Khối markdown gọn để dán thẳng vào ' +
+    '<button class="fll-btn fll-mini" data-act="copySummary" data-tip="Khối markdown gọn để dán thẳng vào ' +
     'ticket — liệt kê điều quan sát được kèm giờ, không kết luận nguyên nhân.">Copy tóm tắt cho ticket</button>' +
-    (context.Feature ? '<button class="fll-btn" data-act="filterFeature" data-value="' +
+    (context.Feature ? '<button class="fll-btn fll-mini" data-act="filterFeature" data-value="' +
       escapeHtml(context.Feature) + '">Chỉ dòng có "' + escapeHtml(context.Feature) + '"</button>' : '') +
     '</div></div>';
+}
+
+// Nút đứng ĐẦU Tổng quan, trên cả khối Kết luận, và là nút tô accent duy nhất của tab: đọc log bằng AI
+// agent là đường chính dev dùng, các nút copy / lọc trong khối Kết luận chỉ là đường phụ. Chữ trên nút giữ
+// là chữ trơn: copyTextToClipboard đổi rồi trả lại textContent, có thẻ con bên trong là mất sau lần bấm đầu.
+function renderAgentCta() {
+  const isOpen = tabUiState.agentBoxOpen;
+  return '<div class="fll-cta-row">' +
+    '<button class="fll-btn pri fll-cta" data-act="askAgentDesc" data-tip="Prompt kèm link feedback và ' +
+    'ảnh chụp kết quả phân tích, dán cho AI nào cũng được — AI không mở được trang này thì nó sẽ đưa lệnh ' +
+    'để bạn chạy ở nút bên cạnh.">✦ Copy hướng dẫn cho AI</button>' +
+    '<button class="fll-btn fll-cta2' + (isOpen ? ' on' : '') + '" data-act="toggleAgentBox" data-tip="Dán ' +
+    'lệnh JSON mà AI đưa, chạy rồi tự copy kết quả để dán lại cho AI — không cần mở Console.">▶ Chạy lệnh AI</button>' +
+    '</div>' +
+    (isOpen
+      ? '<div class="fll-agentbox"><textarea class="fll-in" id="fll-agentq" rows="3" spellcheck="false" ' +
+        'placeholder="{&quot;cmd&quot;:&quot;search&quot;,&quot;q&quot;:&quot;timeout&quot;}">' +
+        escapeHtml(tabUiState.agentInput) + '</textarea>' +
+        '<button class="fll-btn fll-mini" data-act="runAgentCmd">Chạy &amp; copy kết quả</button></div>'
+      : '');
 }
 
 function renderSummaryTab() {
@@ -578,7 +603,7 @@ function renderSummaryTab() {
 
   // Không lặp lại "đang lọc N dòng" ở đây: thanh bộ lọc ngay phía trên đã nói rồi,
   // và mỗi thẻ thống kê đều tự hiện dạng scope/tổng.
-  let html = renderChecksBlock() +
+  let html = renderAgentCta() + renderChecksBlock() +
     '<div class="fll-detail-h">Chi tiết</div>' +
     '<div class="fll-stats">' +
     statCard(data.scopedEntries.length, 'dòng log', '', 'data-act="noop"',

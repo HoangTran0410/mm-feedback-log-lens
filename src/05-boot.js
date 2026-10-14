@@ -114,6 +114,7 @@ function disposePreviousInstance() {
 // là của chủ mới, đừng động vào.
 function disposeSelf(shouldRestorePage) {
   window.removeEventListener('keydown', handleShortcut, LENS_KEY_LISTENER_OPTIONS);
+  document.removeEventListener(AGENT_ASK_EVENT, handleAgentAsk);
   if (pageWatcher) clearInterval(pageWatcher);
   pageWatcher = null;
   // Timer còn treo sẽ chạy trên panel đã bị gỡ, phải dọn.
@@ -822,6 +823,51 @@ function handleLensClick(event) {
     // mô tả cái lát cắt người đọc đang mở.
     return copyTextToClipboard(buildTicketSummary(lensState.data), hit, 'Đã copy tóm tắt');
   }
+  if (action === 'toggleAgentBox') {
+    tabUiState.agentBoxOpen = !tabUiState.agentBoxOpen;
+    renderTabPreservingFocus();
+    const box = /** @type {HTMLTextAreaElement | null} */ (document.getElementById('fll-agentq'));
+    if (box) box.focus();
+    return undefined;
+  }
+  if (action === 'runAgentCmd') {
+    const box = /** @type {HTMLTextAreaElement | null} */ (document.getElementById('fll-agentq'));
+    if (box) tabUiState.agentInput = box.value;
+    const result = runAgentCommands(tabUiState.agentInput);
+    // Lệnh `show` vẽ lại cả tab nên nút vừa bấm có thể đã bị thay: tìm lại nút trong DOM hiện tại để
+    // nhãn "đã copy" hiện lên đúng chỗ người dùng đang nhìn.
+    const button = /** @type {HTMLElement} */ (document.querySelector('[data-act="runAgentCmd"]') || hit);
+    if (result.error) {
+      button.textContent = result.error;
+      setTimeout(() => {
+        button.textContent = 'Chạy & copy kết quả';
+      }, 2600);
+      return undefined;
+    }
+    return copyTextToClipboard(result.text, button, 'Đã copy ' + (result.count > 1 ? result.count + ' kết quả' : 'kết quả') +
+      ' (' + formatCount(result.chars) + ' ký tự) — dán lại cho AI');
+  }
+  // Như ticket: đọc data ĐẦY ĐỦ, prompt mô tả cả log chứ không phải lát cắt đang mở.
+  if (action === 'askAgentDesc') {
+    openSheet('Mô tả lỗi cần tìm', 'Đi kèm prompt để AI tìm đúng lỗi này thay vì liệt kê mọi lỗi trong log',
+      renderAgentDescSheet());
+    const box = /** @type {HTMLTextAreaElement | null} */ (document.getElementById('fll-agentdesc'));
+    if (box) {
+      box.focus();
+      box.setSelectionRange(box.value.length, box.value.length);
+    }
+    return undefined;
+  }
+  if (action === 'copyAgentGuide') {
+    const box = /** @type {HTMLTextAreaElement | null} */ (document.getElementById('fll-agentdesc'));
+    if (box && value === 'with') setAgentDesc(box.value);
+    const prompt = buildAgentPrompt(lensState.data, value === 'skip' ? '' : null);
+    // Đóng tấm rồi báo "đã copy" trên chính nút chính — người dùng đang nhìn về đó, tấm thì đã biến mất.
+    closeSheet();
+    const cta = /** @type {HTMLElement | null} */ (document.querySelector('[data-act="askAgentDesc"]'));
+    return copyTextToClipboard(prompt, cta || hit, value === 'with' && getAgentDesc().trim()
+      ? '✓ Đã copy prompt kèm mô tả' : '✓ Đã copy prompt');
+  }
   if (action === 'copyVisible') return copyVisibleLines(hit);
   return undefined;
 }
@@ -878,6 +924,15 @@ function handleLensInput(event) {
     return;
   }
   // Giữ tên mẫu người dùng đang gõ: sửa bộ lọc sẽ vẽ lại tab, không giữ thì tên bay mất.
+  // Giữ lệnh đang dán: bấm lọc hay đổi tab sẽ vẽ lại Tổng quan, không giữ thì lệnh bay mất.
+  if (target.id === 'fll-agentdesc') {
+    setAgentDesc(target.value);
+    return;
+  }
+  if (target.id === 'fll-agentq') {
+    tabUiState.agentInput = target.value;
+    return;
+  }
   if (target.id === 'fll-tplname') {
     tabUiState.templateName = target.value;
     return;
@@ -973,6 +1028,9 @@ function startLens(startMinimized) {
   root.addEventListener('mousedown', hideTooltip);
   root.addEventListener('scroll', hideTooltip, true);
   window.addEventListener('keydown', handleShortcut, LENS_KEY_LISTENER_OPTIONS);
+  // Cửa cho AI agent (04b). Cùng một hàm nên gắn lại ở feedback sau không sinh listener thứ hai.
+  document.addEventListener(AGENT_ASK_EVENT, handleAgentAsk);
+  exposeAgentGlobal();
 
   lensState.isDismissed = false;
   lastRowCount = countLogRows();

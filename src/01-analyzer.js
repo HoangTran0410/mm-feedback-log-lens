@@ -320,6 +320,20 @@ function buildIssueGroups(entries) {
 // và [URL:], không có trường nào nối request với response, nên không có cách nào chắc hơn.
 const HTTP_PAIR_LOOKAHEAD = 1;
 
+// Cặp NGƯỢC xa hơn một dòng. Đo 2026-10-14 trên log production autoId=34064 (dev đưa ra vì ChatGPT dùng
+// Lens rồi bảo Lens sai — và nó đúng): 6 cặp response đứng trước request của chính nó 2–4 dòng (515/518,
+// 2107/2111, 2460/2464, 6231/6233, 7346/7348, 7439/7443), giữa là dòng MoMoTracker, Δts 0–10ms. Với cửa sổ
+// một dòng, response đó thành mồ côi và FIFO trượt dây chuyền: request 518 ghép với response 2068 (gần 2
+// phút sau), request /bank/ekyc/face 3598 ghép với response 7439 (37 phút sau), request cuối mỗi chuỗi bị báo
+// "không có phản hồi" — và phép kiểm "request đang chờ lúc chụp màn" báo sai 3 call.
+//
+// Không nới HTTP_PAIR_LOOKAHEAD: response mồ côi ở đầu log (fixture "mocoi", log uat1 có 6 cái) sẽ cướp request
+// kế tiếp vốn có response riêng ngay sau nó. Thay vào đó một lượt riêng (takeReversedPairs) chỉ nhận cặp ngược
+// khi request đó KHÔNG có response riêng đi ngay sau theo thứ tự thường. Ngưỡng 8 dòng / 1s rộng hơn số đo
+// (4 dòng / 10ms) có chủ ý; CHƯA XÁC MINH trên log nào có cặp ngược xa hơn.
+const HTTP_REVERSED_MAX_LINES = 8;
+const HTTP_REVERSED_MAX_MS = 1000;
+
 function makeHttpCall(entry) {
   const http = entry.http;
   return {
@@ -338,7 +352,56 @@ function makeHttpCall(entry) {
   };
 }
 
-function pairHttpSides(reqs, ress, calls) {
+// `first` đứng trước `second` theo dòng: hai dòng đủ gần để là hai đầu của một call. Thiếu giờ thì chỉ nhận
+// đúng luật cũ (liền nhau), không đoán.
+function isNearHttpPair(first, second) {
+  const gap = second.domIndex - first.domIndex;
+  if (gap <= 1) return true;
+  if (gap > HTTP_REVERSED_MAX_LINES || !first.ts || !second.ts) return false;
+  return Math.abs(second.ts - first.ts) <= HTTP_REVERSED_MAX_MS;
+}
+
+function pairHttpCall(req, res) {
+  const call = makeHttpCall(req);
+  call.reqIndex = req.domIndex;
+  call.resIndex = res.domIndex;
+  call.status = res.http.status;
+  call.errorCode = res.http.errorCode;
+  call.error = res.http.error;
+  // Lệch âm (response ghi trước request) thì để trống chứ không báo số âm: không biết call chạy bao
+  // lâu thì hàng đó hiện giờ thay vì hiện một con số sai.
+  const delta = res.ts && req.ts ? res.ts - req.ts : -1;
+  call.duration = delta >= 0 ? delta : null;
+  return call;
+}
+
+// Lượt riêng cho cặp ngược (xem HTTP_REVERSED_MAX_LINES): response R rồi ngay sau, trên cùng URL, là request
+// Q đủ gần. Không nhận khi dòng cùng URL kế tiếp sau Q là một response thuộc về Q theo thứ tự thường — đó là
+// ca R mồ côi; trừ khi chính response kế tiếp đó lại mở đầu một cặp ngược khác (chuỗi 2107/2111 → 2460/2464).
+function takeReversedPairs(reqs, ress, calls) {
+  const lines = reqs.concat(ress).sort((a, b) => a.domIndex - b.domIndex);
+  const isRes = (entry) => !!entry && entry.http.direction === 'res';
+  const taken = new Set();
+  for (let k = 0; k + 1 < lines.length; k += 1) {
+    const res = lines[k];
+    const req = lines[k + 1];
+    if (!isRes(res) || isRes(req) || !isNearHttpPair(res, req)) continue;
+    const after = lines[k + 2];
+    const afterNext = lines[k + 3];
+    const afterIsReversedHead = isRes(after) && !!afterNext && !isRes(afterNext) && isNearHttpPair(after, afterNext);
+    if (isRes(after) && !afterIsReversedHead) continue;
+    taken.add(res);
+    taken.add(req);
+    calls.push(pairHttpCall(req, res));
+    k += 1;
+  }
+  return { reqs: reqs.filter((entry) => !taken.has(entry)), ress: ress.filter((entry) => !taken.has(entry)) };
+}
+
+function pairHttpSides(allReqs, allRess, calls) {
+  const rest = takeReversedPairs(allReqs, allRess, calls);
+  const reqs = rest.reqs;
+  const ress = rest.ress;
   const open = [];
   let next = 0;
   ress.forEach((res) => {
@@ -356,17 +419,7 @@ function pairHttpSides(reqs, ress, calls) {
       calls.push(orphan);
       return;
     }
-    const call = makeHttpCall(req);
-    call.reqIndex = req.domIndex;
-    call.resIndex = res.domIndex;
-    call.status = res.http.status;
-    call.errorCode = res.http.errorCode;
-    call.error = res.http.error;
-    // Lệch âm (response ghi trước request) thì để trống chứ không báo số âm: không biết call chạy bao
-    // lâu thì hàng đó hiện giờ thay vì hiện một con số sai.
-    const delta = res.ts && req.ts ? res.ts - req.ts : -1;
-    call.duration = delta >= 0 ? delta : null;
-    calls.push(call);
+    calls.push(pairHttpCall(req, res));
   });
   open.concat(reqs.slice(next)).forEach((req) => {
     const call = makeHttpCall(req);

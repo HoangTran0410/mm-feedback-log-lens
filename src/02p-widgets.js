@@ -93,7 +93,9 @@ function buildWidgets(entries) {
 // Đo: log 5973289 có đúng 1 dòng (lần gửi của chính nó, là dòng cuối), log 5973339 có 2 — 10:04:37 (chính là
 // feedback 5973289) và 10:48:25 (của nó). Tức log gửi sau chứa TRỌN log gửi trước; tester gửi lại sau khi
 // làm theo hướng dẫn thì phần đầu log là chuyện đã được xem ở feedback kia.
-// Không đọc `issueDesc`: đó là chữ người dùng gõ, có thể là tên thật.
+// `issueDesc` (chữ user gõ) chỉ đọc cho prompt AI (04b) — người dùng tool yêu cầu 2026-10-14, vì thiếu nó thì AI
+// không biết user kêu chuyện gì. Panel và ticket vẫn KHÔNG hiện nó (có thể là tên thật) — có phép thử.
+// Đọc qua parseKeyValueMap chứ không regex `issueDesc=([^,]*)`: user gõ dấu phẩy là regex cắt cụt câu.
 
 const FEEDBACK_SUBMIT_MARK = '"issueType":"feedback"';
 const RE_SUBMIT_LABEL = /issueSuggestLabel=([^,}]+)/;
@@ -104,7 +106,10 @@ function buildFeedbackSubmits(entries) {
     const raw = entry.raw;
     if (!raw || raw.indexOf(FEEDBACK_SUBMIT_MARK) < 0 || raw.indexOf('report error with params') < 0) return;
     const label = RE_SUBMIT_LABEL.exec(raw);
-    submits.push({ index: entry.domIndex, ts: entry.ts, label: label ? label[1].trim() : '' });
+    const head = extractJsonBlock(raw.slice(raw.indexOf('report error with params')));
+    const params = head ? parseKeyValueMap(head.text) : null;
+    const desc = params && typeof params.issueDesc === 'string' ? params.issueDesc.trim() : '';
+    submits.push({ index: entry.domIndex, ts: entry.ts, label: label ? label[1].trim() : '', desc });
   });
   // Dòng gửi CUỐI là của chính feedback đang xem; những dòng trước nó là các lần gửi trước.
   return { all: submits, prior: submits.slice(0, -1) };

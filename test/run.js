@@ -93,7 +93,9 @@ function loadLens() {
     'filterByLevel,miniAppBuildPath,parseBundleExec,formatClock,formatStamp,formatHeaderSubtitle,' +
     'renderDayRuler,runChecks,hostStats,feedbackSession,rankGroupsByRarity,focusSession,' +
     'LENS_BUILD,versionChipHtml,versionPillNote,newerSiblingBuild,publishBuildStamp,renderChangelogSheet,' +
-    'isBuildUnseen,buildFeatureTrace,renderTraceResult,renderTraceSection,renderWidgetSection};';
+    'isBuildUnseen,buildFeatureTrace,renderTraceResult,renderTraceSection,renderWidgetSection,' +
+    'agentAnswer,AGENT_GUIDE,AGENT_SNIPPET,buildAgentPrompt,runAgentCommands,setAgentDesc,getAgentDesc,' +
+    'renderAgentDescSheet};';
   const wired = src.replace(/\n\}\)\(\);\s*$/, '\n' + exportLine + '\n})();\n');
   if (wired === src) throw new Error('khong chen duoc dong export vao IIFE cua extension/lens.js');
   (0, eval)(wired);
@@ -2208,6 +2210,21 @@ check('bo nho tren iOS ghi theo KB thi doi ve MB, khong ra "244014 GB"', () => {
   scan();
 });
 
+// Log production 6003384 (iPhone 14 Pro Max gần đầy): bộ nhớ trống 3822504 KB nhỏ hơn ngưỡng nên từng bị coi là
+// MB riêng lẻ — panel lẫn ticket ghi "trống 3733/238 GB". Đơn vị phải quyết theo tổng của cùng dòng.
+check('bo nho trong nho tren iOS van la KB theo tong cua dong, khong ra "trong 3733/238 GB"', () => {
+  const luu = rows;
+  rows = ['2026-01-02 10:00:00:010 GMT+07:00 INFO    [Module: GiaLapDb] MomoDatabase init OK',
+    '2026-01-02 10:00:00:200 GMT+07:00 INFO    [Module: DeviceInfo] Performance info: high-end || ram: 5636 || ' +
+    'freeStorage: 3822504 || totalStorage: 249869908 '].map(makeRow);
+  scan();
+  eq(L.lensState.data.environment.storageFree, 3733, 'trong doi KB -> MB (~3,6 GB)');
+  const ticket = L.buildTicketSummary(L.lensState.data);
+  ok(ticket.indexOf('trống 3.6/238 GB') >= 0, 'ticket: ' + (ticket.match(/trống [^\n·]*/) || [''])[0]);
+  rows = luu;
+  scan();
+});
+
 // Log production 5973339: "Múi giờ Asia/Ho_Chi_Minh" thấy lần cuối 09:34:47, phiên gửi feedback (10:48)
 // có 0 dòng mang nó vì header M-Timezone chỉ ghi ở request GET — trong khi tester đã đổi máy sang
 // Asia/Bangkok. Panel hiện nó như sự thật và dắt người đọc đi lạc hai vòng.
@@ -2537,6 +2554,11 @@ check('khoi ket luan dung dau Tong quan: ✗ truoc, bang chung bam duoc, ok gop 
   const block = html.slice(at, html.indexOf('>Chi tiết<'));
   ok(block.indexOf('Lần mở app cuối') >= 0, 'tieu de');
   ok(block.indexOf('data-act="copySummary"') >= 0, 'nut copy ticket nam TRONG khoi ket luan, khong con khoi rieng');
+  // Nút chính của tab là hướng dẫn cho AI, đứng trước mọi thứ; nút copy ticket lùi về làm nút phụ.
+  ok(html.indexOf('data-act="askAgentDesc"') >= 0 && html.indexOf('data-act="askAgentDesc"') < at,
+    'nut huong dan cho AI phai dung TRUOC khoi ket luan');
+  eq((html.match(/fll-btn pri/g) || []).length, 1, 'chi mot nut accent tren Tong quan');
+  ok(/class="fll-btn pri fll-cta" data-act="askAgentDesc"/.test(html), 'nut accent do la nut huong dan cho AI');
   ok(html.indexOf('fll-focus"') < 0, 'khong con khoi .fll-focus rieng');
   ok(block.indexOf('lần 2/2') >= 0, 'lan mo app 2/2: ' + block.slice(0, 300));
   const fails = block.match(/fll-vl fail/g) || [];
@@ -3006,6 +3028,10 @@ check('lan gui feedback truoc: dong ? va chip "sau lan gui truoc", khong lo chu 
   ok(html.indexOf('data-act="afterSubmit"') >= 0, 'co chip sau lan gui truoc');
   const ticket = L.buildTicketSummary(L.lensState.data);
   ok((html + ticket).indexOf('TEN-NGUOI-DUNG-KHONG-DUOC-LO') < 0, 'issueDesc la chu user go, khong duoc lo');
+  // Prompt cho AI thì ngược lại: chữ user gõ là mục tiêu điều tra (người dùng tool yêu cầu 2026-10-14).
+  const prompt = L.buildAgentPrompt(L.lensState.data);
+  ok(prompt.indexOf('"TEN-NGUOI-DUNG-KHONG-DUOC-LO" · mục: Ý tưởng gia') >= 0, 'prompt mang chu user go va muc');
+  ok(prompt.indexOf('log còn chứa 1 lần gửi trước đó') >= 0, 'prompt noi co lan gui truoc');
 });
 
 check('truy vet feature: noi ra tang nao khong co gi, va khong bao loi oan', () => {
@@ -3068,6 +3094,339 @@ check('ban build: ban con lai cung tab build sau thi bao co ban moi hon', () => 
   ok(L.versionPillNote(2).indexOf('có bản mới hơn') >= 0, 'pill noi co ban moi hon');
   ok(L.versionChipHtml(2).indexOf('fll-ver-dot') >= 0, 'da xem changelog van con cham vi dang chay ban cu');
   html.removeAttribute('data-fll-build-1');
+});
+
+/* ------------------------------------------- cặp HTTP ngược xa hơn một dòng (log 34064) */
+
+// Hình dạng đúng log production autoId=34064, nội dung bịa: response đứng TRƯỚC request của chính nó 2–4 dòng,
+// chen giữa là dòng tracker. Cửa sổ một dòng làm FIFO trượt dây chuyền: call ghép với response của lần gọi sau
+// (vài phút, có cặp 37 phút), và request cuối mỗi chuỗi bị báo "không có phản hồi".
+const HX = (ms, dir, path) => {
+  const d = new Date(Date.UTC(2026, 0, 2, 3, 0, 0) + ms + 7 * 3600000);
+  const p = (n, w) => String(n).padStart(w || 2, '0');
+  return '2026-01-02 ' + p(d.getUTCHours()) + ':' + p(d.getUTCMinutes()) + ':' + p(d.getUTCSeconds()) + ':' +
+    p(d.getUTCMilliseconds(), 3) + ' GMT+07:00 INFO    [Module: HTTP] [Method: POST] [URL: https://gia.lap' + path +
+    '] [' + (dir === 'res' ? 'ResponsePayload: --status: 200 --body: {"resultCode":0}' : 'RequestPayload: --body: {}') + ']';
+};
+const TX = (ms) => HX(ms, 'req', '/x').replace(/\[Module: HTTP\][\s\S]*$/, '[Module: MoMoTracker] event: ops_receive_be | params: {status=success}');
+const logNguocXa = [
+  '2026-01-02 10:00:00:000 GMT+07:00 INFO    [Module: GiaLapDb] MomoDatabase init OK',
+  // /loc: ngược 3 dòng, rồi hai lần thường, rồi ngược 2 dòng, rồi ngược 1 dòng, rồi thường.
+  HX(1000, 'res', '/loc'), TX(1000), TX(1000), HX(1000, 'req', '/loc'),
+  HX(60000, 'req', '/loc'), TX(60000), HX(60001, 'res', '/loc'),
+  HX(120000, 'req', '/loc'), HX(120000, 'res', '/loc'),
+  HX(180000, 'res', '/loc'), TX(180000), HX(180000, 'req', '/loc'),
+  HX(240000, 'res', '/loc'), HX(240000, 'req', '/loc'),
+  HX(300000, 'req', '/loc'), TX(300000), HX(300001, 'res', '/loc'),
+  // /face: chuỗi hai cặp ngược 4 dòng liền nhau (2107/2111 → 2460/2464), một cặp thường, rồi ngược 4 dòng,
+  // response sớm hơn request 10ms.
+  HX(70000, 'res', '/face'), TX(70000), TX(70000), TX(70000), HX(70000, 'req', '/face'),
+  HX(130000, 'res', '/face'), TX(130000), TX(130000), TX(130000), HX(130000, 'req', '/face'),
+  HX(190000, 'req', '/face'), TX(190000), HX(190000, 'res', '/face'),
+  HX(310000, 'res', '/face'), TX(310000), TX(310000), TX(310010), HX(310010, 'req', '/face'),
+  // Response mồ côi đầu chuỗi rồi một call CHẬM 5s: response mồ côi không được cướp request đó.
+  HX(400000, 'res', '/cham'), TX(400000), HX(400100, 'req', '/cham'), TX(402000), HX(405100, 'res', '/cham'),
+];
+rows = logNguocXa.map(makeRow);
+check('cap HTTP nguoc xa 2-4 dong: ghep dung, khong truot day chuyen, khong bao request treo', () => {
+  const d = scan();
+  const calls = d.httpCalls;
+  const of = (path) => calls.filter((call) => call.path === path);
+  eq(of('/loc').length, 6, '/loc: 6 request, 6 call (khong sinh call ma)');
+  eq(of('/face').length, 4, '/face: 4 call');
+  ok(of('/loc').concat(of('/face')).every((call) => call.reqIndex != null && call.resIndex != null),
+    'moi call /loc /face co du hai dau');
+  ok(of('/loc').concat(of('/face')).every((call) => call.duration == null || call.duration < 1000),
+    'khong call nao bi ghep voi response cua lan goi sau (vai phut)');
+  const cham = of('/cham');
+  eq(cham.length, 2, '/cham: response mo coi + call cham');
+  const slow = cham.find((call) => call.reqIndex != null);
+  ok(slow && slow.resIndex != null && slow.duration === 5000, 'call cham ghep voi response cua chinh no (5s)');
+  ok(cham.some((call) => call.reqIndex == null), 'response mo coi van mo coi, khong cuop request cham');
+});
+
+/* ------------------------------------------------------- cửa cho AI agent (04b) */
+
+// Fixture không có dòng nào dài quá ngưỡng cắt; thêm một dòng tiếp nối bịa để thử phần cắt dòng.
+rows = fixture.build().concat(['{"duLieuBia":"' + 'x'.repeat(600) + '"}']).map(makeRow);
+const agentData = scan();
+
+check('agent: help tra ve huong dan kem doan JS va du cac lenh', () => {
+  const reply = L.agentAnswer({ cmd: 'help' });
+  ok(reply.ok && reply.guide === L.buildAgentPrompt(L.lensState.data, null, true), 'help = prompt cua nut copy + phan chi cho help');
+  ok(L.buildAgentPrompt(L.lensState.data).indexOf(L.AGENT_SNIPPET) < 0, 'prompt copy ra khong mang phu luc code');
+  ok(reply.guide.indexOf(L.AGENT_GUIDE) >= 0, 'prompt phai chua ban huong dan');
+  ok(reply.guide.indexOf(L.AGENT_SNIPPET) >= 0, 'huong dan phai kem doan JS de goi');
+  ['overview', 'groups', 'http', 'timeline', 'search', 'flows', 'lines', 'trace', 'show'].forEach((cmd) => {
+    ok(reply.guide.indexOf('\n- ' + cmd + ' ') >= 0, 'thieu lenh ' + cmd + ' trong huong dan');
+    ok(L.agentAnswer({ cmd }).error !== 'không có lệnh "' + cmd + '"', 'lenh ' + cmd + ' khai ma khong co');
+  });
+  // Đoạn JS trong hướng dẫn là thứ agent chạy nguyên văn: sai cú pháp là hỏng cả đường này.
+  eq(typeof new Function(L.AGENT_SNIPPET + '\nreturn fll;')(), 'function', 'doan JS phai dinh nghia ham fll');
+  // File manifest nạp vào page world phải mang đúng đoạn đó (sinh lúc build, không viết tay).
+  const bridge = fs.readFileSync(path.join(REPO, 'extension/agent-bridge.js'), 'utf8');
+  ok(bridge.indexOf('window.fll = fll') >= 0 && bridge.indexOf('agentFll(query)') >= 0, 'agent-bridge.js phai sinh tu AGENT_SNIPPET');
+  const manifest = JSON.parse(fs.readFileSync(path.join(REPO, 'extension/manifest.json'), 'utf8'));
+  ok(manifest.content_scripts.some((item) => item.world === 'MAIN' && item.js.indexOf('agent-bridge.js') >= 0),
+    'manifest phai nap agent-bridge.js o page world');
+});
+
+// AI không có trình duyệt (Claude Code, ChatGPT web) nhận prompt này mà không có link thì hỏi lại link rồi đi
+// fetch một trang cần đăng nhập. Prompt phải tự mang link, ảnh chụp kết quả, và đường nhờ user chạy console.
+check('agent: prompt copy ra mang link feedback, anh chup ket qua va che do nho user chay console', () => {
+  const prompt = L.buildAgentPrompt(agentData);
+  ok(/Link \([^)]*\): https:\/\/adminapp\.momocdn\.net\/utilities\/feedback\/detail\?autoId=33112319\n/.test(prompt),
+    'phai co link feedback (khong kem hash permalink)');
+  // Ảnh chụp ngắn thay khối ticket: prompt phải dán vừa khung chat (bản trước 12.400 ký tự trên log thật).
+  ok(prompt.indexOf(L.buildTicketSummary(agentData).trim()) < 0, 'khong con nguyen khoi ticket');
+  ok(prompt.length < 7000, 'prompt gon: ' + prompt.length + ' ky tu');
+  ok(prompt.indexOf('Chạy lệnh AI') >= 0 && prompt.indexOf('ĐỪNG fetch') >= 0, 'phai co che do B');
+  const firstFail = agentData.checks.results.find((result) => result.status === 'fail' && result.lines.length);
+  if (firstFail) ok(prompt.indexOf('✗ ' + firstFail.text + ' — dòng i: ' + firstFail.lines[0]) >= 0, 'bang chung kem chi so dong');
+  eq(L.buildAgentPrompt(null), L.AGENT_GUIDE, 'chua co log thi chi la ban huong dan');
+});
+
+check('agent: overview doc CA LOG va khop voi so lieu cua panel', () => {
+  const reply = L.agentAnswer({ cmd: 'overview' });
+  eq(reply.lines, agentData.entries.length, 'so dong');
+  eq(reply.sessions, agentData.sessionCount, 'so phien');
+  eq(reply.badHttpCalls, agentData.badHttpCalls.length, 'so call bat thuong');
+  eq(reply.checks.length, agentData.checks.results.length, 'so phep kiem');
+  eq(reply.ticket, L.buildTicketSummary(agentData), 'khoi ticket');
+  // Bị ép ngân sách thì cắt khối ticket trước (nó lặp lại ảnh chụp đã có trong prompt), giữ các dòng kết luận —
+  // đo trên trang demo: thứ tự cũ bớt danh sách trước, cắt mất cả 7 dòng kết luận.
+  const ticketLen = reply.ticket.length;
+  ok(ticketLen > 900, 'fixture phai co ticket du dai: ' + ticketLen);
+  const full = JSON.stringify(reply).length;
+  const tight = L.agentAnswer({ cmd: 'overview', budget: full - 300 });
+  eq(tight.checks.length, agentData.checks.results.length, 'giu du dong ket luan');
+  ok(tight.truncated && tight.truncated.cut.ticket && !tight.truncated.cut.checks, 'cat ticket truoc, khong cat ket luan');
+  ok(JSON.stringify(tight).length <= full - 300, 'nam trong ngan sach');
+  // Trả lời đi qua một thuộc tính DOM dưới dạng chuỗi: có phần tử DOM hay vòng tham chiếu là ném lỗi.
+  JSON.stringify(reply);
+});
+
+check('agent: search khong doi bo loc nguoi dung dang bat, va khop voi entryMatches', () => {
+  L.applyFilterPayload({ lv: ['WARNING'] });
+  const reply = L.agentAnswer({ cmd: 'search', levels: ['error'], limit: 3 });
+  const expected = agentData.entries.filter((entry) => entry.level === 'ERROR');
+  eq(reply.total, expected.length, 'so dong ERROR');
+  ok(reply.rows.length <= 3 && reply.rows[0].indexOf(expected[0].lineNo + ' ') === 0, 'trang dau, dung dong dau');
+  ok(L.lensState.filter.levels.has('WARNING') && L.lensState.filter.levels.size === 1, 'bo loc cua nguoi dung con nguyen');
+  L.applyFilterPayload({});
+  ok(!L.agentAnswer({ cmd: 'search', q: '(' }).ok, 'regex hong phai bao loi chu khong nem');
+});
+
+check('agent: lines cat dong dai va tra tron dong khi full', () => {
+  const long = agentData.entries.find((entry) => entry.raw.length > 400);
+  const cut = L.agentAnswer({ cmd: 'lines', at: long.lineNo, before: 0, after: 0 }).rows[0];
+  ok(cut.indexOf(long.lineNo + ' ') === 0, 'mo dau bang chi so dong');
+  ok(cut.length < 330 && /…/.test(cut) && cut.indexOf('⟨' + long.raw.trim().length + '⟩') > 0,
+    'cat con ~300 ky tu, danh dau … va do dai that: ' + cut.length);
+  const full = L.agentAnswer({ cmd: 'lines', at: long.lineNo, before: 0, after: 0, full: true }).rows[0];
+  eq(full, long.lineNo + ' ' + long.raw, 'full la nguyen van');
+  ok(!L.agentAnswer({ cmd: 'lines' }).ok, 'thieu tham so thi bao loi');
+  // Dòng có giờ: bỏ tiền tố ngày + GMT, còn "i giờ mức [module] nội dung".
+  const timed = agentData.entries.find((entry) => entry.ts && entry.module && entry.level === 'ERROR');
+  const one = L.agentAnswer({ cmd: 'lines', at: timed.lineNo, before: 0, after: 0 }).rows[0];
+  ok(one.indexOf(timed.lineNo + ' ' + timed.time + ' E [' + timed.module + '] ') === 0 && one.indexOf('GMT') < 0,
+    'dang gon: ' + one.slice(0, 80));
+});
+
+// Kết quả dài làm ChatGPT web biến chữ dán vào thành file và hết lượt chat sau vài câu (2026-10-14). Mỗi câu trả
+// lời phải nằm trong ngân sách, nói ra đã bớt gì, và search hiện đoạn QUANH chỗ khớp chứ không phải đầu dòng.
+check('agent: ngan sach ky tu, doan quanh cho khop, gom mau, flows, noQuery', () => {
+  const luu = rows;
+  const G = (ms, lv, body) => {
+    const d = new Date(Date.UTC(2026, 0, 2, 3, 0, 0) + ms + 7 * 3600000);
+    const p = (n, w) => String(n).padStart(w || 2, '0');
+    return '2026-01-02 ' + p(d.getUTCHours()) + ':' + p(d.getUTCMinutes()) + ':' + p(d.getUTCSeconds()) + ':' +
+      p(d.getUTCMilliseconds(), 3) + ' GMT+07:00 ' + lv + ' ' + body;
+  };
+  const lines = ['2026-01-02 10:00:00:000 GMT+07:00 INFO    [Module: GiaLapDb] MomoDatabase init OK'];
+  for (let k = 0; k < 60; k += 1) {
+    lines.push(G(1000 + k * 100, 'INFO   ', '[Module: QuetBia] [Flow: quet_anh_bia] gallery QR NBA parse nbaCount:' +
+      (k === 30 ? 1 : 0) + ' qrCount:' + (10 + k)));
+  }
+  lines.push(G(9000, 'INFO   ', '[Module: QuetBia] [Flow: quet_anh_bia] ' + 'x'.repeat(500) + ' typeQR=unknown_qr ' +
+    'y'.repeat(300) + ' url=https://gia.lap/api/v1/bia?token=BIA123&a=1 — ? khong phai query'));
+  rows = lines.map(makeRow);
+  scan();
+  try {
+  const many = L.agentAnswer({ cmd: 'search', q: 'nba', limit: 300, budget: 1500 });
+  ok(JSON.stringify(many).length <= 1500, 'nam trong ngan sach: ' + JSON.stringify(many).length);
+  ok(many.truncated && many.truncated.cut.rows > 0, 'noi ra da bot hang');
+  eq(many.total, 60, 'total van la so dong khop that');
+  ok(many.patterns && many.patterns.common[0].indexOf('×59 i2–61 [QuetBia] {quet_anh_bia} gallery QR NBA parse nbaCount:0 qrCount:#') === 0,
+    'gom 60 dong lap thanh mot dang: ' + JSON.stringify(many.patterns));
+  ok(Object.keys(many)[0] === 'warning' && many.warning.indexOf('⚠ CHƯA ĐỦ: chỉ hiện ') === 0, 'canh bao dung dau: ' + many.warning);
+  // Dòng hiếm giữa đống dòng lặp không được rơi mất khỏi patterns.
+  const mixed = L.agentAnswer({ cmd: 'search', q: 'QuetBia', limit: 2 });
+  ok(mixed.patterns.total === 3 && mixed.patterns.common.some((row) => row.indexOf('×1 i62 ') === 0),
+    'dang hiem (1 lan) van co mat: ' + JSON.stringify(mixed.patterns));
+  const grouped = L.agentAnswer({ cmd: 'search', q: 'QuetBia', group: true });
+  eq(grouped.patternCount, 3, 'group:true tra moi dang');
+  eq(grouped.lines, 61, 'group:true noi so dong that');
+  ok(grouped.total === undefined && grouped.rows === undefined, 'group khong dung total/rows (de doc nham thanh so dong)');
+  // Số một chữ số không gom: nbaCount=0 và nbaCount=1 là hai dạng (log 6003384 có 4 dòng =1 giữa 52 dòng =0).
+  const nba = L.agentAnswer({ cmd: 'search', q: 'nbaCount', group: true });
+  ok(nba.patternCount === 2 && nba.patterns.some((row) => row.indexOf('×1 i32 ') === 0 && row.indexOf('nbaCount:1') > 0),
+    'nbaCount 0 va 1 la hai dang: ' + JSON.stringify(nba.patterns));
+  // lines bị bớt thì giữ quanh dòng `at`, from/to nói đúng đoạn còn lại; logLines là số dòng cả log.
+  const around = L.agentAnswer({ cmd: 'lines', at: 30, before: 30, after: 30, budget: 1200 });
+  ok(around.rows.some((row) => row.indexOf('30 ') === 0), 'van con dong at');
+  eq(around.to - around.from + 1, around.rows.length, 'from/to khop so dong con lai');
+  ok(around.from > 0 && around.to < 60, 'bot ca hai dau: ' + around.from + '–' + around.to);
+  eq(around.logLines, 62, 'logLines la so dong ca log');
+  // help theo phần: đủ cả bản, mỗi phần nhỏ.
+  const p1 = L.agentAnswer({ cmd: 'help', part: 1 });
+  let joined = '';
+  for (let k = 1; k <= p1.parts; k += 1) joined += L.agentAnswer({ cmd: 'help', part: k }).text;
+  eq(joined, L.buildAgentPrompt(L.lensState.data, null, true), 'ghep cac phan ra dung ban huong dan');
+  ok(p1.text.length <= 900, 'moi phan <= 900 ky tu');
+  const deep = L.agentAnswer({ cmd: 'search', q: 'unknown_qr' }).rows[0];
+  ok(deep.indexOf('typeQR=unknown_qr') > 0 && deep.length < 320, 'doan quanh cho khop, khong phai 300 ky tu dau: ' + deep.length);
+  const flows = L.agentAnswer({ cmd: 'flows' });
+  ok(flows.rows[0].indexOf('quet_anh_bia ×61 i2–62') === 0, 'flows: ' + flows.rows[0]);
+  eq(L.agentAnswer({ cmd: 'search', flows: ['quet_anh_bia'], limit: 1 }).total, 61, 'search theo flow');
+  eq(L.agentAnswer({ cmd: 'search', flows: ['khong_co'], limit: 1 }).total, 0, 'flow khong co thi 0');
+  const stripped = JSON.stringify(L.agentAnswer({ cmd: 'lines', at: 62, before: 0, after: 0, full: true, noQuery: true }));
+  ok(stripped.indexOf('token=BIA123') < 0 && stripped.indexOf('https://gia.lap/api/v1/bia?…') >= 0, 'cat query sau URL');
+  ok(stripped.indexOf('? khong phai query') >= 0, 'khong an dau ? cua noi dung');
+  const box = L.runAgentCommands('[{"cmd":"search","q":"nba","limit":300},{"cmd":"search","q":"qr","limit":300}]');
+  ok(box.chars <= 8000 + 200, 'o Chay lenh AI: tong ' + box.chars + ' ky tu');
+  } finally {
+    rows = luu;
+    scan();
+  }
+});
+
+check('agent: groups, http, timeline, trace tra ve du lieu tuan tu hoa duoc', () => {
+  const groups = L.agentAnswer({ cmd: 'groups', noise: true });
+  eq(groups.total, agentData.groups.length, 'so nhom (ca nhieu)');
+  eq(groups.rows[0].count, agentData.groups[0].indices.length, 'nhom dau');
+  eq(L.agentAnswer({ cmd: 'http' }).total, agentData.badHttpCalls.length, 'mac dinh chi call bat thuong');
+  eq(L.agentAnswer({ cmd: 'http', bad: false }).total, agentData.httpCalls.length, 'bad:false la moi call');
+  const timeline = L.agentAnswer({ cmd: 'timeline', limit: 5 });
+  eq(timeline.total, L.buildTimelineEvents(agentData).length, 'so moc');
+  ok(timeline.rows.length <= 5, 'cat theo limit');
+  ok(!L.agentAnswer({ cmd: 'trace', q: 'ab' }).ok, 'tu khoa qua ngan thi bao loi');
+  JSON.stringify([groups, timeline, L.agentAnswer({ cmd: 'trace', q: 'momo' })]);
+});
+
+check('agent: show dua bo loc len giao dien va tra permalink', () => {
+  const target = agentData.entries.find((entry) => entry.level === 'ERROR');
+  const reply = L.agentAnswer({ cmd: 'show', levels: ['ERROR'], line: target.lineNo });
+  ok(reply.ok, 'show phai chay duoc khi panel chua mo: ' + reply.error);
+  ok(L.lensState.filter.levels.has('ERROR'), 'bo loc da len state');
+  eq(reply.visible, agentData.entries.filter((entry) => entry.level === 'ERROR').length, 'so dong con hien');
+  ok(reply.line.indexOf(target.lineNo + ' ') === 0, 'dong duoc chi toi: ' + reply.line);
+  ok(reply.permalink.indexOf(L.PERMALINK_PREFIX) > 0, 'co permalink');
+  L.applyFilterPayload({});
+  L.applyFilter(false);
+  L.setMatches([], '');
+});
+
+// Lượt thử 2026-10-14: agent báo "dòng 4954" (chỉ số DOM) mà cột số trên trang ghi 4955. fll nói và nghe theo số
+// dòng của trang (lineNo) — kể cả khi trang đánh số không liền với thứ tự hàng.
+check('agent: so dong la so dong cua trang, vao lan ra', () => {
+  const target = agentData.entries.find((entry) => entry.level === 'ERROR');
+  const at = L.agentAnswer({ cmd: 'lines', at: target.lineNo, before: 0, after: 0 });
+  eq(at.rows.length, 1, 'mot dong');
+  ok(at.rows[0].indexOf(target.lineNo + ' ' + target.time) === 0, 'dung dong, in so cua trang: ' + at.rows[0]);
+  eq(at.from, target.lineNo, 'from la so cua trang');
+  const ranged = L.agentAnswer({ cmd: 'search', levels: ['error'], from: target.lineNo, to: target.lineNo });
+  eq(ranged.total, 1, 'search from/to theo so cua trang');
+  const live = L.lensState.data.entries;
+  const saved = live.map((entry) => entry.lineNo);
+  live.forEach((entry, index) => { entry.lineNo = index + 101; });
+  try {
+    const shifted = L.agentAnswer({ cmd: 'lines', at: target.domIndex + 101, before: 0, after: 0 });
+    ok(shifted.rows && shifted.rows[0].indexOf((target.domIndex + 101) + ' ' + target.time) === 0,
+      'trang danh so lech: ' + JSON.stringify(shifted).slice(0, 200));
+  } finally {
+    live.forEach((entry, index) => { entry.lineNo = saved[index]; });
+  }
+});
+
+check('agent: anh chup bo ghi chu vung mu trung y voi dong ket luan', () => {
+  const prompt = L.buildAgentPrompt(agentData, '', false);
+  const conclusions = prompt.split('Kết luận tự động')[1] || '';
+  const head = conclusions.split('Log này không trả lời được')[0];
+  const blind = conclusions.split('Log này không trả lời được')[1] || '';
+  if (/timestamp lùi/.test(head)) ok(!/timestamp lùi/.test(blind.split('## Hướng dẫn')[0]), 'timestamp lui chi noi mot lan');
+  ok(/## Hướng dẫn/.test(prompt), 'prompt van du phan');
+});
+
+// Ô "Chạy lệnh AI": chỉ nhận JSON, không chạy code. Nhận thêm dạng Console vì AI hay đưa dạng đó.
+check('agent: o chay lenh nhan JSON, mang lenh, dang Console; tu choi code', () => {
+  const one = JSON.parse(L.runAgentCommands('{"cmd":"search","levels":["ERROR"],"limit":2}').text);
+  ok(one.ok && one.cmd === 'search' && one.rows.length <= 2, 'mot lenh ra mot ket qua');
+  const many = JSON.parse(L.runAgentCommands('[{"cmd":"http"},{"cmd":"lines","at":0,"after":1}]').text);
+  ok(Array.isArray(many) && many.length === 2 && many[1].cmd === 'lines', 'mang lenh ra mang ket qua dung thu tu');
+  const consoleForm = L.runAgentCommands('copy(await fll({"cmd":"groups","limit":1}))');
+  eq(JSON.parse(consoleForm.text).cmd, 'groups', 'dang Console');
+  const pair = JSON.parse(L.runAgentCommands('copy(await Promise.all([fll({"cmd":"http"}), fll({"cmd":"groups"})]))').text);
+  ok(Array.isArray(pair) && pair[1].cmd === 'groups', 'Promise.all trong Console ra mang');
+  ok(L.runAgentCommands('alert(1)').error, 'code thi tu choi, khong chay');
+  ok(L.runAgentCommands('').error && L.runAgentCommands('[1,2]').error, 'rong / khong phai object thi bao loi');
+  ok(!JSON.parse(L.runAgentCommands('{"cmd":"nope"}').text).ok, 'lenh la tra loi co cau truc');
+});
+
+check('agent: issueDesc co dau phay khong bi cat; mo ta cua dev di vao prompt va nho theo feedback', () => {
+  rows = ['2026-01-02 11:00:05:575 GMT+07:00 WARNING [Module: [MiniAppFlow]] [Module: MiniAppErrorContext] ' +
+    '[vn.momo.helpcenter][DefaultMiniAppErrorContext@25f12fe8] report error with params: {issueDesc=chuyen tien, ' +
+    'bi tru 2 lan, source=screenshot, miniAppId=vn.momo.helpcenter, extraData={"issueType":"feedback"}, ' +
+    'issueSuggestLabel=Góp ý khác} baseParams: {requestId=1, issueDesc=, errorCode=, reportId=}'].map(makeRow);
+  const d = scan();
+  eq(d.feedbackSubmits.all[0].desc, 'chuyen tien, bi tru 2 lan', 'trọn câu user gõ, kể cả dấu phẩy');
+  eq(L.agentAnswer({ cmd: 'overview' }).userFeedback.text, 'chuyen tien, bi tru 2 lan', 'overview mang chu user go');
+  L.resetTabUiState();
+  ok(L.buildAgentPrompt(d).indexOf('(Chưa có — hỏi user lỗi cần tìm') >= 0, 'chua co mo ta thi dan AI hoi lai');
+  // Ô mô tả không còn nằm thường trực ở Tổng quan: nút chính mở tấm hỏi mô tả, tấm có "Copy kèm mô tả" và "Bỏ qua".
+  ok(L.renderSummaryTab().indexOf('id="fll-agentdesc"') < 0, 'o mo ta khong con nam o Tong quan');
+  ok(L.renderSummaryTab().indexOf('data-act="askAgentDesc"') >= 0, 'nut chinh mo tam hoi mo ta');
+  const sheet = L.renderAgentDescSheet();
+  ok(sheet.indexOf('id="fll-agentdesc"') >= 0 && sheet.indexOf('data-value="with"') >= 0 &&
+    sheet.indexOf('data-value="skip"') >= 0, 'tam co o nhap, nut copy kem mo ta va nut copy khong kem mo ta');
+  L.setAgentDesc('QC: bam Chuyen tien thi treo');
+  ok(L.buildAgentPrompt(d).indexOf('## Lỗi cần tìm (dev / QC mô tả)\nQC: bam Chuyen tien thi treo') >= 0, 'mo ta vao prompt');
+  ok(L.buildAgentPrompt(d, '').indexOf('(Chưa có — hỏi user lỗi cần tìm') >= 0, 'bo qua thi prompt khong kem mo ta');
+  eq(L.getAgentDesc(), 'QC: bam Chuyen tien thi treo', 'bo qua khong xoa mo ta da luu');
+  ok(L.renderAgentDescSheet().indexOf('QC: bam Chuyen tien thi treo') >= 0, 'tam dien san mo ta da luu');
+  L.resetTabUiState();
+  eq(L.getAgentDesc(), 'QC: bam Chuyen tien thi treo', 'tai lai cung feedback thi con mo ta');
+  const search = global.location.search;
+  global.location.search = '?autoId=1';
+  L.resetTabUiState();
+  eq(L.getAgentDesc(), '', 'sang feedback khac thi o trong');
+  global.location.search = search;
+  L.resetTabUiState();
+  rows = fixture.build().concat(['{"duLieuBia":"' + 'x'.repeat(600) + '"}']).map(makeRow);
+  scan();
+});
+
+check('agent: nut chay lenh nam canh nut chinh, khong tranh accent', () => {
+  const html = L.renderSummaryTab();
+  const row = html.slice(html.indexOf('fll-cta-row'), html.indexOf('Kết luận'));
+  ok(row.indexOf('data-act="askAgentDesc"') >= 0 && row.indexOf('data-act="toggleAgentBox"') >= 0, 'hai nut cung hang');
+  eq((html.match(/fll-btn pri/g) || []).length, 1, 'van chi mot nut accent');
+  ok(html.indexOf('id="fll-agentq"') < 0, 'o nhap dong mac dinh');
+  L.tabUiState.agentBoxOpen = true;
+  L.tabUiState.agentInput = '{"cmd":"<x>"}';
+  const open = L.renderSummaryTab();
+  ok(open.indexOf('id="fll-agentq"') >= 0 && open.indexOf('&lt;x&gt;') >= 0, 'mo thi co o nhap, giu lenh dang go (da escape)');
+  L.resetTabUiState();
+  ok(!L.tabUiState.agentBoxOpen && L.tabUiState.agentInput === '', 'sang feedback khac thi dong va xoa');
+});
+
+check('agent: lenh la va luc chua co log deu tra loi co cau truc', () => {
+  ok(!L.agentAnswer({ cmd: 'xoa-het' }).ok, 'lenh la');
+  const kept = L.lensState.data;
+  L.lensState.data = null;
+  ok(!L.agentAnswer({ cmd: 'overview' }).ok, 'chua co log');
+  ok(L.agentAnswer({ cmd: 'help' }).ok, 'help khong can log');
+  L.lensState.data = kept;
 });
 
 // log rỗng

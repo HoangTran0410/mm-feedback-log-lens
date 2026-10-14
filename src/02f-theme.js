@@ -534,6 +534,17 @@ const PANEL_CSS = [
   '.fll-btn:hover{border-color:var(--acc);background:var(--bg3)}',
   '.fll-btn.pri{background:var(--acc);border-color:var(--acc);color:#fff}',
   '.fll-btn.pri:hover{filter:brightness(1.12)}',
+  // Nút chính của Tổng quan (renderAgentCta): trải hết bề ngang, to hơn mọi nút khác, có quầng sáng.
+  '.fll-cta-row{display:flex;gap:8px;align-items:stretch;margin:0 0 14px}',
+  '.fll-agentdesc{margin:0 0 10px;resize:vertical;min-height:110px;font-family:inherit;font-size:13px;line-height:1.5}',
+  '.fll-btn.fll-cta{flex:1;min-width:0;text-align:center;padding:13px 16px;font-size:14.5px;font-weight:750;',
+  'letter-spacing:.01em;border-radius:11px;box-shadow:0 0 0 3px rgba(255,46,136,.18),0 6px 22px rgba(255,46,136,.35)}',
+  '.fll-btn.fll-cta:hover{filter:brightness(1.12);box-shadow:0 0 0 4px rgba(255,46,136,.26),0 8px 26px rgba(255,46,136,.45)}',
+  // Nút phụ cạnh nút chính: viền accent cho biết nó thuộc cùng một việc, nhưng nền trung tính để nút kia vẫn nổi nhất.
+  '.fll-btn.fll-cta2{flex:0 0 auto;border-radius:11px;border-color:var(--acc);font-size:13px}',
+  '.fll-btn.fll-cta2.on{background:var(--bg3)}',
+  '.fll-agentbox{margin:-6px 0 14px;display:flex;flex-direction:column;gap:7px;align-items:flex-end}',
+  '.fll-agentbox textarea{font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;resize:vertical;min-height:62px}',
   '.fll-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}',
   '.fll-empty{text-align:center;padding:40px 16px;color:var(--mut);font-size:13.5px}',
 

@@ -29,6 +29,7 @@ sau, hoặc đo rồi mới viết, hoặc dán nhãn **CHƯA XÁC MINH** ngay t
 | CSS, mục đóng/mở, tooltip, minimap, mũi tên, xuyên thấu, tấm trượt | `docs/notes/giao-dien.md` | một accent; `data-tip` không `title`; sticky đo bằng số; badge ngoài khoá nhớ |
 | build, tsc, test, minify, ảnh chụp README | `docs/notes/build.md` | không commit log thật; bản rút gọn phải thử tay; README không mang con số |
 | selector DOM, SPA watcher, hai bản cùng chạy, Escape | `docs/notes/trang-admin.md` | `data-fll-owner` có hạng; script chỉ chạy một lần lúc tải tài liệu |
+| cửa cho AI agent: lệnh, giao thức `fll:ask`, bản hướng dẫn | `docs/notes/ai-agent.md` | đi qua thuộc tính trên thẻ html, không qua `window`; đọc cả log; chỉ `show` đụng giao diện |
 | lọc 10k dòng, kéo panel, khởi động | `docs/notes/hieu-nang.md` | đánh dấu theo phía ÍT hơn; không đụng thuộc tính kế thừa trên `<body>` khi kéo |
 
 Thiết kế: `docs/superpowers/specs/`; kế hoạch thực thi: `docs/superpowers/plans/`.
@@ -115,6 +116,7 @@ phải test: `test/fixture.js` sinh log bịa tối thiểu cho bộ test, `test
 | `src/03l-version.js` | giờ build ở header, tấm "Có gì mới", chấm báo khi có bản mới / bản còn lại cùng tab mới hơn |
 | `src/04-sheet.js` | tấm trượt chi tiết: payload JSON và chuỗi theo ID |
 | `src/04-tabs.js` | nội dung 5 tab, khối "Kết luận" |
+| `src/04b-agent.js` | cửa cho AI agent: trả lời câu hỏi `fll:ask` bằng kết quả phân tích, bản hướng dẫn `AGENT_GUIDE`, `window.fll`; `tools/agent-bridge.js` sinh `extension/agent-bridge.js` (page world) từ đây |
 | `src/05-boot.js` | gắn panel, uỷ quyền sự kiện, watcher trang, quyền sở hữu |
 
 ---

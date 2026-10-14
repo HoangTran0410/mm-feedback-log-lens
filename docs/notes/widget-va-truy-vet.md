@@ -32,8 +32,9 @@ Số đo trên log 5973339 (iOS, 9713 dòng):
 Chính thao tác gửi để lại dòng `MiniAppErrorContext … report error with params: {… extraData={"issueType":
 "feedback"} … issueSuggestLabel=…}`. Log 5973289 có 1 dòng (của nó, dòng gần cuối); log 5973339 có 2 — 10:04:37
 (chính là 5973289) và 10:48:25. Tức log gửi sau chứa TRỌN log gửi trước. Luật: dòng gửi CUỐI là của feedback
-đang xem, các dòng trước là lần gửi trước. Không đọc `issueDesc` (chữ user gõ, có thể là tên thật) — có
-phép thử. Khối lỗi miniapp (02m) vốn đã không đếm dòng này (errorCode rỗng).
+đang xem, các dòng trước là lần gửi trước. `issueDesc` (chữ user gõ, có thể là tên thật) KHÔNG lên panel hay
+ticket — có phép thử. Từ 2026-10-14 nó được đọc (qua `parseKeyValueMap`, giữ dấu phẩy) nhưng CHỈ đi vào prompt
+cho AI và `fll({cmd:'overview'})`, theo yêu cầu của người dùng tool: thiếu nó thì AI không biết user kêu gì. Khối lỗi miniapp (02m) vốn đã không đếm dòng này (errorCode rỗng).
 
 ## Truy vết feature
 

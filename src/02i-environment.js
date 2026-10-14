@@ -119,9 +119,12 @@ function envGb(mb) {
 // Số liệu đến từ SDK đóng (DeviceProfileSDK -> sdkDeviceStatsInfo) nên đơn vị iOS là suy từ độ lớn,
 // CHƯA XÁC MINH trong code SDK. Phân biệt theo độ lớn chứ không theo hệ điều hành: MB của một máy thật
 // luôn dưới 2 000 000 (2 TB), còn KB của máy 32 GB đã là 33 554 432 — ngưỡng 10 000 000 cách xa cả hai.
+// Đơn vị quyết theo TỔNG bộ nhớ của cùng dòng, rồi áp cho cả dòng — không xét từng số. Máy iOS gần đầy có
+// bộ nhớ trống nhỏ hơn ngưỡng dù vẫn là KB: log 6003384 (2026-10-14), iPhone 14 Pro Max, freeStorage 3822504
+// (KB ≈ 3,6 GB) cạnh totalStorage 249869908 — xét riêng từng số thì panel ghi "trống 3733/238 GB".
 const ENV_STORAGE_KB_THRESHOLD = 10000000;
-function envStorageMb(value) {
-  return value > ENV_STORAGE_KB_THRESHOLD ? Math.round(value / 1024) : value;
+function envStorageMb(value, totalOfLine) {
+  return totalOfLine > ENV_STORAGE_KB_THRESHOLD ? Math.round(value / 1024) : value;
 }
 
 // Tên máy + phiên bản iOS nằm chung trong ngoặc: "iPhone 8 Plus iOS/16.7.16".
@@ -210,8 +213,9 @@ function collectEnvHeaders(entries) {
       if (hit) {
         infoLineCount += 1;
         const ram = Number(hit[2]);
-        const free = envStorageMb(Number(hit[3]));
-        const total = envStorageMb(Number(hit[4]));
+        const rawTotal = Number(hit[4]);
+        const free = envStorageMb(Number(hit[3]), rawTotal);
+        const total = envStorageMb(rawTotal, rawTotal);
         envBump(infoTally, 'device_performance', hit[1], entry.domIndex);
         // Giá trị đã đổi sang GB ngay ở đây: danh sách "N giá trị khác nhau" in thẳng chuỗi này.
         envBump(infoTally, 'ram', envGb(ram) + ' GB', entry.domIndex);

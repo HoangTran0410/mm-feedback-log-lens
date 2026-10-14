@@ -9,6 +9,13 @@
       "matches": ["https://adminapp.momocdn.net/*"],
       "js": ["lens.min.js"],
       "run_at": "document_idle"
+    },
+    {
+      "_comment": "Đặt sẵn window.fll ở page world cho AI agent / console. lens.min.js chạy ở isolated world nên không tự làm được; file này sinh từ src/04b-agent.js bởi tools/agent-bridge.js.",
+      "matches": ["https://adminapp.momocdn.net/*"],
+      "js": ["agent-bridge.js"],
+      "run_at": "document_idle",
+      "world": "MAIN"
     }
   ]
 }

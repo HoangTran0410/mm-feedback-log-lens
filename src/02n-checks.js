@@ -214,7 +214,9 @@ function checkPendingAtShot(data, session) {
       text: 'không request nào đang treo lúc user chụp màn (' + formatClock(shot.ts, data) + ')' };
   }
   const later = (call) => {
-    if (call.resIndex === null) return 'không bao giờ có phản hồi';
+    // "Không thấy trong log", không phải "không bao giờ": đây là kết quả của phép ghép request/response, mà
+    // phép ghép từng sai (cặp ngược xa, xem HTTP_REVERSED_MAX_LINES) — câu chữ không được chắc hơn bằng chứng.
+    if (call.resIndex === null) return 'không thấy phản hồi trong log';
     if (call.error) return /timeout/i.test(call.error) ? 'timeout' : 'lỗi';
     return 'có phản hồi';
   };

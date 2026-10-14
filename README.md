@@ -73,6 +73,28 @@ Hai thứ hay dùng nhất khi đã tìm ra vấn đề:
 - **Copy link** — permalink mang theo bộ lọc, tab đang mở và dòng đang đứng, nên người nhận mở ra thấy
   đúng lát cắt đó chứ không phải cả log.
 
+## Cho AI agent dùng
+
+Một AI agent có công cụ trình duyệt (Claude in Chrome, chrome-devtools-mcp, Playwright MCP…) đang mở
+trang feedback thì hỏi thẳng được kết quả phân tích của panel, không phải tự đọc cả bảng log. Bấm
+**Copy hướng dẫn cho AI** ở đầu tab Tổng quan — nó hỏi mô tả lỗi của QC (có nút copy không kèm mô tả; không có mục tiêu thì
+AI sẽ đi liệt kê mọi lỗi trong log) — rồi dán cho agent — bản hướng dẫn kèm sẵn đoạn JS để gọi
+và danh sách lệnh. Trên trang có sẵn hàm `fll` (gõ được cả trong console):
+
+```js
+await fll({ cmd: 'overview' })            // kết luận ✗ / ?, số liệu, khối ticket
+await fll({ cmd: 'lines', at: 1684 })     // đọc nguyên văn quanh một dòng bằng chứng
+await fll({ cmd: 'trace', q: 'vn.momo.travel' })
+await fll({ cmd: 'show', line: 1684 })    // chỉ dòng đó trên panel cho người xem, trả permalink
+```
+
+Còn lại: `groups`, `http`, `timeline`, `search`, `help`. AI không mở được trang (Claude Code không có
+công cụ trình duyệt, ChatGPT web — trang cần đăng nhập và mạng nội bộ) vẫn dùng được: prompt đã mang link và
+kết quả phân tích lúc copy, và dặn nó đưa lệnh JSON để bạn dán vào nút **▶ Chạy lệnh AI** cạnh nút copy — chạy xong kết quả tự vào
+clipboard, dán lại cho AI. Ô đó chỉ nhận lệnh JSON, không chạy code. Tool vẫn không gọi API và không gửi dữ liệu đi
+đâu; thứ agent đọc được thì đi tới nhà cung cấp của agent đó, y như khi nó tự đọc trang. Giao thức và
+những gì đã đo: [docs/notes/ai-agent.md](docs/notes/ai-agent.md).
+
 ## Sửa repo này
 
 ```sh
