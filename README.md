@@ -95,6 +95,34 @@ clipboard, dán lại cho AI. Ô đó chỉ nhận lệnh JSON, không chạy co
 đâu; thứ agent đọc được thì đi tới nhà cung cấp của agent đó, y như khi nó tự đọc trang. Giao thức và
 những gì đã đo: [docs/notes/ai-agent.md](docs/notes/ai-agent.md).
 
+### Skill cho Claude Code (đọc file log, không cần trình duyệt)
+
+Cùng engine của panel, chạy bằng node trên **file log** tải từ nút tải log của trang — không giới hạn độ dài
+kết quả như khi đi qua công cụ trình duyệt. Cài một lần trong Claude Code:
+
+```
+/plugin marketplace add HoangTran0410/mm-feedback-log-lens
+/plugin install feedback-log-lens@mm-feedback-log-lens
+```
+
+Cập nhật: `/plugin marketplace update mm-feedback-log-lens`.
+
+**Codex** (cùng định dạng skill, thư mục skill cá nhân là `~/.agents/skills/`). Cài / cập nhật:
+
+```sh
+git clone --depth 1 https://github.com/HoangTran0410/mm-feedback-log-lens /tmp/fll-skill && \
+  mkdir -p ~/.agents/skills && rm -rf ~/.agents/skills/feedback-log-lens && \
+  cp -R /tmp/fll-skill/plugin/skills/feedback-log-lens ~/.agents/skills/ && rm -rf /tmp/fll-skill
+```
+ Dùng: đưa agent file log + mô tả lỗi, skill tự
+bật (hoặc gọi `/feedback-log-lens:feedback-log-lens`). Không dùng Claude Code thì chạy tay được:
+
+```sh
+node plugin/skills/feedback-log-lens/scripts/fll.js <file-log> '{"cmd":"snapshot"}' '{"cmd":"trace","q":"vn.momo.platform"}'
+```
+
+`scripts/fll.js` do `./build.sh` sinh từ `extension/lens.js` (`tools/skill-cli.js`) — đừng sửa tay.
+
 ## Sửa repo này
 
 ```sh

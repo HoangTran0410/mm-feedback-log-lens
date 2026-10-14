@@ -2,12 +2,13 @@
 // @ts-check
 // SINH TỰ ĐỘNG bởi tools/build-stamp.js (build.sh gọi) — đừng sửa tay, không commit.
 const LENS_BUILD = {
-  "hash": "362c9167",
-  "builtTs": 1791973619090,
+  "hash": "af7f97cb",
+  "builtTs": 1791974542599,
   "changes": [
     {
       "date": "2026-10-14",
       "items": [
+        "Skill cho Claude Code (feedback-log-lens): cùng bộ lệnh với panel, chạy trên file log tải từ trang — AI đọc được cả log mà không cần trình duyệt, không bị giới hạn độ dài. Cài: /plugin marketplace add HoangTran0410/mm-feedback-log-lens.",
         "Số dòng AI nhắc tới giờ khớp đúng số dòng trên trang (trước lệch 1: AI nói dòng 4954 thì trên trang là 4955).",
         "Prompt Copy hướng dẫn cho AI ngắn còn khoảng một nửa (~5.000 ký tự), dán thẳng vào khung chat được.",
         "Kết quả trả cho AI gọn hơn hẳn: mỗi câu trả lời có giới hạn ký tự (ô Chạy lệnh AI tối đa ~8000 cho cả lượt, đủ dán thẳng vào chat), dòng log bỏ phần ngày/múi giờ lặp lại, tìm kiếm chỉ hiện đoạn quanh chỗ khớp và gom các dòng lặp thành một hàng. AI lọc được theo luồng [Flow: …].",
@@ -8765,6 +8766,8 @@ const AGENT_GUIDE = [
   '  (thường vậy; children[0] là số dòng); lọc trong JS, đừng kéo cả bảng ra.',
   '',
   'Cách gọi — chọn một:',
+  '0. Có skill feedback-log-lens (Claude Code / Codex): xin user file log (nút tải log của trang) rồi dùng skill — chạy cùng',
+  '   lệnh trên file, không giới hạn độ dài kết quả. Ưu tiên cách này.',
   'A. Chạy được JS trên tab ĐÃ ĐĂNG NHẬP đang mở trang (Claude in Chrome, chrome-devtools-mcp…): gọi',
   '   `await fll({cmd: …})`; nhiều câu một lượt bằng `await Promise.all([fll(…), fll(…)])`.',
   'B. Không (ChatGPT web, Claude Code không có trình duyệt…): ĐỪNG fetch link — cần đăng nhập + mạng nội bộ, HTML',

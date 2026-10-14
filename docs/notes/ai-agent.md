@@ -187,6 +187,23 @@ Chỗ vướng, đã kiểm lại trên trang:
   Hệ quả: với Claude in Chrome, `budget` 4000 vô nghĩa. Lời than "search trả `rows:[]` khi budget thấp" không tái
   hiện được (truy vấn đó ra `total:0` thật); "`lines` chỉ 9/18 dòng" cũng do công cụ cắt (`fll` trả đủ 3.450 ký tự).
 
+## Skill: engine chạy trên file log
+
+Lượt thử thứ ba cho thấy đi qua công cụ trình duyệt thì chật (Claude in Chrome cắt / chặn), còn đưa file log trơn
+thì mất phần phân tích. `plugin/skills/feedback-log-lens/` là skill Claude Code: `SKILL.md` (hướng dẫn, viết lại cho
+chế độ file) + `scripts/fll.js` — CHÍNH `extension/lens.js` chạy bằng node với DOM giả (cách của test/run.js), mỗi
+dòng file là một hàng. `tools/skill-cli.js` sinh nó trong `./build.sh`; repo phát tán bằng plugin marketplace
+(`.claude-plugin/marketplace.json`, `plugin/.claude-plugin/plugin.json`, `claude plugin validate .` qua).
+
+- Đã đo trên một file log thật tải từ trang (6.759 dòng, 152 dòng không có giờ — dòng trống, "LOGGER: END OF
+  BATCH"): chạy 0,2 giây; số dòng `search` trả (2, 720, 1429) khớp `grep -n`. Số dòng file khớp số dòng trên trang
+  là **CHƯA XÁC MINH** (chưa mở đúng feedback đó trên trang để so).
+- `show` không có (không có panel); thêm `snapshot` (ảnh chụp ngắn của prompt). Ngân sách mặc định 12.000.
+- Codex đọc cùng định dạng SKILL.md (`~/.agents/skills/`, `.agents/skills/` trong repo — developers.openai.com/codex/skills)
+  nhưng không có biến thư mục skill như `${CLAUDE_SKILL_DIR}`: SKILL.md nói đường dẫn theo thư mục của chính nó. Viết
+  bằng tiếng Anh (bản hướng dẫn chung cho mọi agent), dặn agent trả lời theo ngôn ngữ của user.
+- `plugin.json` cố ý không có `version`: không có thì người cài theo commit, có mà quên tăng thì họ kẹt bản cũ.
+
 ## Luật
 
 - **Mọi lệnh đọc `lensState.data` (cả log)**, không đọc view đang lọc — cùng luật với ticket và khối kết

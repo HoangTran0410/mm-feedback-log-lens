@@ -21,6 +21,10 @@ node tools/agent-bridge.js
 } > extension/lens.js
 
 node --check extension/lens.js
+# Skill cho AI agent: chính lens.js chạy bằng node trên file log (xem tools/skill-cli.js). Sinh TRƯỚC test để
+# test chạy được nó.
+node tools/skill-cli.js
+node --check plugin/skills/feedback-log-lens/scripts/fll.js
 
 # Kiểm kiểu bằng tsc nếu máy có sẵn. Cố ý KHÔNG bắt buộc: build.sh phải chạy được trên máy không cài
 # gì ngoài node. Mọi file src/*.js có "// @ts-check" ở đầu, và vì chúng không có import/export nên

@@ -3358,6 +3358,28 @@ check('agent: anh chup bo ghi chu vung mu trung y voi dong ket luan', () => {
   ok(/## Hướng dẫn/.test(prompt), 'prompt van du phan');
 });
 
+// Skill: plugin/…/scripts/fll.js là lens.js chạy bằng node trên FILE log. Chạy thật nó như agent sẽ chạy, trên log
+// fixture ghi ra file tạm: số dòng phải là số dòng trong file (khớp grep -n), lệnh chỉ-có-trên-trang báo lỗi rõ.
+check('skill: fll.js chay tren file log, so dong khop file', () => {
+  const os = require('os');
+  const { execFileSync } = require('child_process');
+  const lines = fixture.build();
+  const file = path.join(os.tmpdir(), 'fll-skill-' + process.pid + '.txt');
+  fs.writeFileSync(file, lines.join('\n') + '\n');
+  try {
+    const out = execFileSync('node', [path.join(REPO, 'plugin/skills/feedback-log-lens/scripts/fll.js'), file,
+      '{"cmd":"search","levels":["error"],"limit":1}', '{"cmd":"snapshot"}', '{"cmd":"show"}', 'help'],
+    { encoding: 'utf8' }).trim().split('\n').map((line) => JSON.parse(line));
+    const firstError = lines.findIndex((line) => / ERROR /.test(line)) + 1;
+    ok(out[0].ok && out[0].rows[0].indexOf(firstError + ' ') === 0, 'dong ERROR dau tien la dong ' + firstError + ': ' + out[0].rows[0]);
+    ok(out[1].ok && /Thiết bị/.test(out[1].text), 'snapshot co may');
+    ok(!out[2].ok, 'show bao loi');
+    ok(out[3].commands.some((item) => item.indexOf('trace') === 0), 'help liet ke lenh');
+  } finally {
+    fs.unlinkSync(file);
+  }
+});
+
 // Ô "Chạy lệnh AI": chỉ nhận JSON, không chạy code. Nhận thêm dạng Console vì AI hay đưa dạng đó.
 check('agent: o chay lenh nhan JSON, mang lenh, dang Console; tu choi code', () => {
   const one = JSON.parse(L.runAgentCommands('{"cmd":"search","levels":["ERROR"],"limit":2}').text);

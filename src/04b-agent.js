@@ -96,6 +96,8 @@ const AGENT_GUIDE = [
   '  (thường vậy; children[0] là số dòng); lọc trong JS, đừng kéo cả bảng ra.',
   '',
   'Cách gọi — chọn một:',
+  '0. Có skill feedback-log-lens (Claude Code / Codex): xin user file log (nút tải log của trang) rồi dùng skill — chạy cùng',
+  '   lệnh trên file, không giới hạn độ dài kết quả. Ưu tiên cách này.',
   'A. Chạy được JS trên tab ĐÃ ĐĂNG NHẬP đang mở trang (Claude in Chrome, chrome-devtools-mcp…): gọi',
   '   `await fll({cmd: …})`; nhiều câu một lượt bằng `await Promise.all([fll(…), fll(…)])`.',
   'B. Không (ChatGPT web, Claude Code không có trình duyệt…): ĐỪNG fetch link — cần đăng nhập + mạng nội bộ, HTML',

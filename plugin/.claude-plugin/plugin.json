@@ -1,0 +1,7 @@
+{
+  "name": "feedback-log-lens",
+  "description": "Điều tra log feedback MoMo bằng engine của Feedback Log Lens chạy trên file log.",
+  "author": {
+    "name": "HoangTran0410"
+  }
+}

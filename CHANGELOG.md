@@ -6,6 +6,7 @@ lên TRÊN CÙNG, dưới một dòng `## YYYY-MM-DD`; mỗi mục là một dò
 
 ## 2026-10-14
 
+- **Skill cho Claude Code** (`feedback-log-lens`): cùng bộ lệnh với panel, chạy trên file log tải từ trang — AI đọc được cả log mà không cần trình duyệt, không bị giới hạn độ dài. Cài: `/plugin marketplace add HoangTran0410/mm-feedback-log-lens`.
 - Số dòng AI nhắc tới giờ khớp đúng số dòng trên trang (trước lệch 1: AI nói dòng 4954 thì trên trang là 4955).
 - Prompt **Copy hướng dẫn cho AI** ngắn còn khoảng một nửa (~5.000 ký tự), dán thẳng vào khung chat được.
 - Kết quả trả cho AI gọn hơn hẳn: mỗi câu trả lời có giới hạn ký tự (ô Chạy lệnh AI tối đa ~8000 cho cả lượt, đủ dán thẳng vào chat), dòng log bỏ phần ngày/múi giờ lặp lại, tìm kiếm chỉ hiện đoạn quanh chỗ khớp và gom các dòng lặp thành một hàng. AI lọc được theo luồng `[Flow: …]`.

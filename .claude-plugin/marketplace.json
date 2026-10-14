@@ -1,0 +1,14 @@
+{
+  "name": "mm-feedback-log-lens",
+  "owner": {
+    "name": "HoangTran0410"
+  },
+  "description": "Feedback Log Lens cho AI agent: skill điều tra log feedback MoMo.",
+  "plugins": [
+    {
+      "name": "feedback-log-lens",
+      "source": "./plugin",
+      "description": "Điều tra log feedback MoMo: engine của Feedback Log Lens chạy bằng node trên file log (ghép HTTP, kết luận, trace appId / featureCode, search có gom dạng)."
+    }
+  ]
+}
