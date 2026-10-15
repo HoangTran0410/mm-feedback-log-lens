@@ -96,8 +96,6 @@ const AGENT_GUIDE = [
   '  (thường vậy; children[0] là số dòng); lọc trong JS, đừng kéo cả bảng ra.',
   '',
   'Cách gọi — chọn một:',
-  '0. Có skill feedback-log-lens (Claude Code / Codex): xin user file log (nút tải log của trang) rồi dùng skill — chạy cùng',
-  '   lệnh trên file, không giới hạn độ dài kết quả. Ưu tiên cách này.',
   'A. Chạy được JS trên tab ĐÃ ĐĂNG NHẬP đang mở trang (Claude in Chrome, chrome-devtools-mcp…): gọi',
   '   `await fll({cmd: …})`; nhiều câu một lượt bằng `await Promise.all([fll(…), fll(…)])`.',
   'B. Không (ChatGPT web, Claude Code không có trình duyệt…): ĐỪNG fetch link — cần đăng nhập + mạng nội bộ, HTML',
@@ -206,10 +204,12 @@ function agentSnapshot(data) {
 }
 
 // descOverride: chuỗi rỗng = nút "Copy không kèm mô tả" trên tấm hỏi mô tả — copy không kèm mô tả nhưng KHÔNG xoá
-// mô tả đã lưu. forHelp: agent tự gọi help trên trang — thêm lời dặn đọc theo phần và phụ lục.
-function buildAgentPrompt(data, descOverride, forHelp) {
+// mô tả đã lưu. forHelp: agent tự gọi help trên trang — thêm lời dặn đọc theo phần và phụ lục. mode 'skill': prompt
+// cho agent có skill (buildAgentSkillPrompt); còn lại là prompt tự đủ cho chatbot / agent có trình duyệt.
+function buildAgentPrompt(data, descOverride, forHelp, mode) {
   const guide = forHelp ? AGENT_HELP_EXTRA_HEAD + AGENT_GUIDE + AGENT_HELP_EXTRA_TAIL : AGENT_GUIDE;
   if (!data) return guide;
+  if (mode === 'skill') return buildAgentSkillPrompt(data, descOverride);
   const desc = (descOverride != null ? descOverride : getAgentDesc()).trim();
   const user = agentUserFeedback(data);
   const link = location.origin + location.pathname + location.search;
@@ -235,6 +235,47 @@ function buildAgentPrompt(data, descOverride, forHelp) {
     '',
     '## Hướng dẫn',
     guide,
+  ].join('\n');
+}
+
+// Prompt cho agent chạy được lệnh trên máy (Claude Code, Codex…): việc đọc log đi qua skill feedback-log-lens trên FILE
+// log (plugin/skills/ — engine của chính tool này chạy bằng node), nên prompt chỉ mang mục tiêu, ảnh chụp và cách có
+// skill + file; bản hướng dẫn dài nằm trong SKILL.md. Lệnh cài giữ khớp README.
+const AGENT_SKILL_REPO = 'HoangTran0410/mm-feedback-log-lens';
+const AGENT_SKILL_CODEX_INSTALL = 'git clone --depth 1 https://github.com/' + AGENT_SKILL_REPO + ' /tmp/fll-skill && ' +
+  'mkdir -p ~/.agents/skills && rm -rf ~/.agents/skills/feedback-log-lens && ' +
+  'cp -R /tmp/fll-skill/plugin/skills/feedback-log-lens ~/.agents/skills/ && rm -rf /tmp/fll-skill';
+
+function buildAgentSkillPrompt(data, descOverride) {
+  const desc = (descOverride != null ? descOverride : getAgentDesc()).trim();
+  const user = agentUserFeedback(data);
+  return [
+    '# Điều tra một feedback — dùng skill feedback-log-lens',
+    '',
+    'Link (trang nội bộ, cần đăng nhập — ĐỪNG fetch): ' + location.origin + location.pathname + location.search,
+    'Log: ' + data.entries.length + ' dòng, ' + formatStamp(data.firstTs) + ' → ' + formatStamp(data.lastTs) + ' (GMT+7)',
+    '',
+    '## Lỗi cần tìm (dev / QC mô tả)',
+    desc || '(Chưa có — hỏi user lỗi cần tìm là gì trước khi đào.)',
+    '',
+    '## User viết khi gửi feedback',
+    user
+      ? '"' + (user.text || '(để trống)') + '"' + (user.category ? ' · mục: ' + user.category : '') + ' · lúc ' + user.time
+      : '(Không thấy dòng gửi feedback trong log.)',
+    '',
+    '## Ảnh chụp lúc copy (từ panel trên trang)',
+    agentSnapshot(data),
+    '',
+    '## Cách làm',
+    '1. File log: user tải bằng nút tải log trên trang feedback (thường ở ~/Downloads, tên dạng `<id>_<giờ>_log.yml`).',
+    '   Chưa có đường dẫn thì hỏi user.',
+    '2. Dùng skill `feedback-log-lens` trên file đó: làm theo SKILL.md của nó (mục tiêu trước, báo cáo kèm số dòng).',
+    '3. Chưa có skill thì cài (repo ' + AGENT_SKILL_REPO + ', cần quyền đọc repo):',
+    '   - Claude Code: `claude plugin marketplace add ' + AGENT_SKILL_REPO + '` rồi',
+    '     `claude plugin install feedback-log-lens@mm-feedback-log-lens` (hoặc /plugin trong phiên).',
+    '   - Codex: `' + AGENT_SKILL_CODEX_INSTALL + '`',
+    '   - Skill chưa nạp được trong phiên này: đọc thẳng SKILL.md và chạy `node <thư mục skill>/scripts/fll.js <file-log>',
+    '     \'{"cmd":"snapshot"}\'` (thư mục skill: plugin/skills/feedback-log-lens trong repo).',
   ].join('\n');
 }
 
@@ -721,6 +762,26 @@ function exposeAgentGlobal() {
   if (typeof page.fll !== 'function') page.fll = agentFll;
 }
 
+// Gửi prompt cho ai: 'skill' = agent chạy lệnh trên máy (Claude Code, Codex) dùng skill trên file log; 'chat' =
+// chatbot / agent có trình duyệt (ChatGPT, Gemini, Claude in Chrome) — prompt tự đủ. Nhớ lựa chọn lần trước.
+const AGENT_MODE_KEY = 'fll.agentMode';
+
+function getAgentMode() {
+  try {
+    return localStorage.getItem(AGENT_MODE_KEY) === 'chat' ? 'chat' : 'skill';
+  } catch (error) {
+    return 'skill';
+  }
+}
+
+function setAgentMode(mode) {
+  try {
+    localStorage.setItem(AGENT_MODE_KEY, mode === 'chat' ? 'chat' : 'skill');
+  } catch (error) {
+    // Riêng tư: chỉ không nhớ lựa chọn.
+  }
+}
+
 // Tấm hỏi mô tả lỗi, mở khi bấm nút chính. Ô nhập từng nằm thường trực trên nút nhưng chìm, dev không để ý
 // (người dùng tool, 2026-10-14) — hỏi đúng lúc copy thì không ai bỏ sót, mà vẫn copy không mô tả được bằng một nút.
 // Điền sẵn mô tả đã lưu cho feedback này.
@@ -728,6 +789,11 @@ function renderAgentDescSheet() {
   return '<textarea class="fll-in fll-agentdesc" id="fll-agentdesc" rows="5" spellcheck="false" ' +
     'placeholder="Dán mô tả lỗi từ QC / ticket: màn nào, làm gì, thấy gì, lúc nào">' +
     escapeHtml(getAgentDesc()) + '</textarea>' +
+    '<div class="fll-agentmode">' + [
+      ['skill', 'Agent có skill', 'Claude Code, Codex — đọc file log tải từ trang bằng skill feedback-log-lens; prompt kèm cách cài skill'],
+      ['chat', 'Chatbot / trình duyệt', 'ChatGPT, Gemini, Claude in Chrome… — prompt tự đủ: gọi fll trên trang, hoặc đưa lệnh để bạn dán vào ô Chạy lệnh AI'],
+    ].map((item) => '<label data-tip="' + escapeHtml(item[2]) + '"><input type="radio" name="fll-agentmode" value="' + item[0] + '"' +
+      (getAgentMode() === item[0] ? ' checked' : '') + '>' + item[1] + '</label>').join('') + '</div>' +
     '<div class="fll-row" style="justify-content:flex-end">' +
     // Nhãn nói thẳng việc nút làm: "Bỏ qua" từng bị đọc thành "thôi không copy nữa" (người dùng tool, 2026-10-14).
     // Huỷ hẳn thì đã có nút × của tấm.

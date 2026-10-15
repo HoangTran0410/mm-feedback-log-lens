@@ -861,12 +861,15 @@ function handleLensClick(event) {
   if (action === 'copyAgentGuide') {
     const box = /** @type {HTMLTextAreaElement | null} */ (document.getElementById('fll-agentdesc'));
     if (box && value === 'with') setAgentDesc(box.value);
-    const prompt = buildAgentPrompt(lensState.data, value === 'skip' ? '' : null);
+    const picked = /** @type {HTMLInputElement | null} */ (document.querySelector('input[name="fll-agentmode"]:checked'));
+    if (picked) setAgentMode(picked.value);
+    const mode = getAgentMode();
+    const prompt = buildAgentPrompt(lensState.data, value === 'skip' ? '' : null, false, mode);
     // Đóng tấm rồi báo "đã copy" trên chính nút chính — người dùng đang nhìn về đó, tấm thì đã biến mất.
     closeSheet();
     const cta = /** @type {HTMLElement | null} */ (document.querySelector('[data-act="askAgentDesc"]'));
-    return copyTextToClipboard(prompt, cta || hit, value === 'with' && getAgentDesc().trim()
-      ? '✓ Đã copy prompt kèm mô tả' : '✓ Đã copy prompt');
+    return copyTextToClipboard(prompt, cta || hit, (value === 'with' && getAgentDesc().trim()
+      ? '✓ Đã copy prompt kèm mô tả' : '✓ Đã copy prompt') + (mode === 'skill' ? ' (skill)' : ' (chatbot)'));
   }
   if (action === 'copyVisible') return copyVisibleLines(hit);
   return undefined;

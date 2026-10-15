@@ -543,6 +543,10 @@ const PANEL_CSS = [
   // Nút phụ cạnh nút chính: viền accent cho biết nó thuộc cùng một việc, nhưng nền trung tính để nút kia vẫn nổi nhất.
   '.fll-btn.fll-cta2{flex:0 0 auto;border-radius:11px;border-color:var(--acc);font-size:13px}',
   '.fll-btn.fll-cta2.on{background:var(--bg3)}',
+  // Chọn gửi prompt cho ai (tấm hỏi mô tả): hai ô ngang nhau, ô đang chọn viền accent.
+  '.fll-agentmode{display:flex;gap:8px;margin:0 0 10px}',
+  '.fll-agentmode label{flex:1;display:flex;gap:6px;align-items:center;padding:8px 10px;border:1px solid var(--line);border-radius:9px;cursor:pointer;font-size:13px}',
+  '.fll-agentmode label:has(input:checked){border-color:var(--acc);background:var(--bg3)}',
   '.fll-agentbox{margin:-6px 0 14px;display:flex;flex-direction:column;gap:7px;align-items:flex-end}',
   '.fll-agentbox textarea{font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;resize:vertical;min-height:62px}',
   '.fll-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}',

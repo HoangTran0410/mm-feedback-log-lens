@@ -95,7 +95,7 @@ function loadLens() {
     'LENS_BUILD,versionChipHtml,versionPillNote,newerSiblingBuild,publishBuildStamp,renderChangelogSheet,' +
     'isBuildUnseen,buildFeatureTrace,renderTraceResult,renderTraceSection,renderWidgetSection,' +
     'agentAnswer,AGENT_GUIDE,AGENT_SNIPPET,buildAgentPrompt,runAgentCommands,setAgentDesc,getAgentDesc,' +
-    'renderAgentDescSheet};';
+    'renderAgentDescSheet,getAgentMode,setAgentMode};';
   const wired = src.replace(/\n\}\)\(\);\s*$/, '\n' + exportLine + '\n})();\n');
   if (wired === src) throw new Error('khong chen duoc dong export vao IIFE cua extension/lens.js');
   (0, eval)(wired);
@@ -3378,6 +3378,22 @@ check('skill: fll.js chay tren file log, so dong khop file', () => {
   } finally {
     fs.unlinkSync(file);
   }
+});
+
+// Hai loại prompt: agent có skill (đọc file log bằng skill) và chatbot (prompt tự đủ, gọi fll / ô Chạy lệnh AI).
+check('agent: prompt cho agent co skill va cho chatbot', () => {
+  const skill = L.buildAgentPrompt(agentData, 'card khong hien', false, 'skill');
+  ok(skill.indexOf('feedback-log-lens') >= 0 && skill.indexOf('claude plugin marketplace add HoangTran0410/mm-feedback-log-lens') >= 0 &&
+    skill.indexOf('~/.agents/skills') >= 0, 'skill: co cach cai cho Claude Code va Codex');
+  ok(skill.indexOf('card khong hien') >= 0 && skill.indexOf('Kết luận tự động') >= 0 || skill.indexOf('Thiết bị') >= 0, 'skill: mang muc tieu va anh chup');
+  ok(skill.indexOf('Cách gọi') < 0 && skill.length < 4000, 'skill: khong kem huong dan dai: ' + skill.length);
+  const chat = L.buildAgentPrompt(agentData, 'card khong hien', false, 'chat');
+  ok(chat.indexOf('Cách gọi') >= 0 && chat.indexOf('Chạy lệnh AI') >= 0 && chat.indexOf('plugin marketplace') < 0, 'chat: prompt tu du');
+  eq(L.getAgentMode(), 'skill', 'mac dinh la skill');
+  L.setAgentMode('chat');
+  eq(L.getAgentMode(), 'chat', 'nho lua chon');
+  L.setAgentMode('skill');
+  ok(L.renderAgentDescSheet().indexOf('name="fll-agentmode" value="skill" checked') >= 0, 'tam hoi co o chon, dang chon skill');
 });
 
 // Ô "Chạy lệnh AI": chỉ nhận JSON, không chạy code. Nhận thêm dạng Console vì AI hay đưa dạng đó.

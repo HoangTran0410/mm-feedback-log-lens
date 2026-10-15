@@ -202,6 +202,10 @@ dòng file là một hàng. `tools/skill-cli.js` sinh nó trong `./build.sh`; re
 - Codex đọc cùng định dạng SKILL.md (`~/.agents/skills/`, `.agents/skills/` trong repo — developers.openai.com/codex/skills)
   nhưng không có biến thư mục skill như `${CLAUDE_SKILL_DIR}`: SKILL.md nói đường dẫn theo thư mục của chính nó. Viết
   bằng tiếng Anh (bản hướng dẫn chung cho mọi agent), dặn agent trả lời theo ngôn ngữ của user.
+- Nút "Copy hướng dẫn cho AI" có hai chế độ (`fll.agentMode`, mặc định `skill`): `skill` → `buildAgentSkillPrompt`
+  (mục tiêu, ảnh chụp, cách lấy file log + lệnh cài skill; hướng dẫn dài nằm trong SKILL.md); `chat` → prompt tự đủ
+  như cũ. Lệnh cài trong prompt phải khớp README. Agent cài plugin giữa phiên có dùng được ngay không: **CHƯA XÁC
+  MINH** — prompt có đường lui là đọc SKILL.md và chạy thẳng `scripts/fll.js`.
 - `plugin.json` cố ý không có `version`: không có thì người cài theo commit, có mà quên tăng thì họ kẹt bản cũ.
 
 ## Luật
