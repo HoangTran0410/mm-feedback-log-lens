@@ -42,7 +42,7 @@ global.alert = noop;
 global.setInterval = () => 0;
 global.clearInterval = noop;
 global.setTimeout = () => 0;
-global.navigator = { clipboard: null };
+Object.defineProperty(globalThis, 'navigator', { value: { clipboard: null }, configurable: true, writable: true }); // Node ≥ 21 có navigator chỉ-getter, gán thẳng sẽ ném TypeError
 (function(){"use strict";
 // @ts-check
 // SINH TỰ ĐỘNG bởi tools/build-stamp.js (build.sh gọi) — đừng sửa tay, không commit.
