@@ -109,6 +109,27 @@ function countUnmutedErrorGroups(source) {
   return source.groups.filter((group) => group.level === 'ERROR' && !isGroupMuted(group)).length;
 }
 
+// Badge tab Vấn đề = tổng các số đỏ trên tiêu đề mục, từng phần một tên — trước chỉ đếm nhóm ERROR nên
+// log toàn WARNING mà có traceFail vẫn ra 0, và số đó không nằm ở tiêu đề nào bên dưới để đối chiếu.
+// Không cộng "Mọi mã lỗi" và "Call HTTP": chúng đếm lại đúng những dòng các mục này đã đếm.
+function listIssueCounts(source) {
+  return [
+    { label: 'nhóm ERROR', count: countUnmutedErrorGroups(source) },
+    { label: 'lỗi Grafana trace', count: source.traceIssues.fails.length },
+    { label: 'lỗi miniapp báo về', count: source.miniAppErrors.rows.length },
+    { label: 'nhóm call BE fail', count: source.journey.fails.length },
+  ];
+}
+
+function countIssues(source) {
+  return listIssueCounts(source).reduce((sum, part) => sum + part.count, 0);
+}
+
+function describeIssueCount(source) {
+  const parts = listIssueCounts(source).filter((part) => part.count);
+  return parts.length ? parts.map((part) => part.count + ' ' + part.label).join(' + ') : 'Không có mục lỗi nào';
+}
+
 // Các tab đọc qua đây: có bộ lọc thì là thống kê của tập đang hiện, không thì là cả file.
 function getView() {
   return lensState.view || lensState.data;

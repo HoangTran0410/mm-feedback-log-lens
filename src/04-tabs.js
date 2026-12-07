@@ -746,7 +746,9 @@ function renderIssuesTab() {
 
   return renderMiniAppErrorSection(data) +
     renderTraceFailSection(data) +
-    secTitle('Nhóm theo chữ ký dòng log', counts.all, counts.ERROR ? 'err' : '') +
+    // Ghi rõ số ERROR: đó là phần badge tab đếm, 210 nhóm trơn thì không đối chiếu được với badge.
+    secTitle('Nhóm theo chữ ký dòng log', counts.ERROR ? counts.ERROR + ' ERROR · ' + counts.all + ' nhóm' : counts.all,
+      counts.ERROR ? 'err' : '') +
     '<div class="fll-row" style="margin-bottom:8px">' +
     ['all', 'ERROR', 'WARNING']
       .map((key) => '<button class="fll-chip' + (tabUiState.issueLevel === key ? ' on' : '') +

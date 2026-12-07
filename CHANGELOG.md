@@ -4,6 +4,10 @@ Viết cho NGƯỜI DÙNG tool, không phải cho người sửa code: mỗi dò
 nhúng vài ngày gần nhất vào bản build, panel hiện chúng khi bấm vào giờ build ở đầu panel. Thêm mục mới
 lên TRÊN CÙNG, dưới một dòng `## YYYY-MM-DD`; mỗi mục là một dòng `- `.
 
+## 2026-10-15
+
+- Số trên tab **Vấn đề** giờ là tổng các mục lỗi bên dưới (nhóm ERROR + lỗi Grafana trace + lỗi miniapp báo về + nhóm call BE fail); rê chuột vào số để xem tách từng phần. Trước nó chỉ đếm nhóm ERROR nên log có traceFail mà không có dòng ERROR vẫn ra 0. Mục **Nhóm theo chữ ký** ghi rõ số nhóm ERROR, ví dụ "9 ERROR · 210 nhóm".
+
 ## 2026-10-14
 
 - **Copy hướng dẫn cho AI** hỏi gửi cho ai: **Agent có skill** (Claude Code, Codex — prompt ngắn, kèm cách lấy file log và cài skill) hoặc **Chatbot / trình duyệt** (ChatGPT, Gemini, Claude in Chrome — prompt tự đủ như trước). Nhớ lựa chọn lần trước.

@@ -6,7 +6,7 @@ const TAB_DEFS = [
   // Tab Chậm cũ nằm trong đây: ba mục của nó cũng là "số rút từ log" như mọi mục khác ở Tổng quan.
   { id: 'sum', label: 'Tổng quan' },
   // Tab HTTP cũ nằm trong đây: "call nào hỏng" và "lỗi gì đã nổ" là cùng một câu hỏi.
-  { id: 'iss', label: 'Vấn đề', badge: countUnmutedErrorGroups, danger: true },
+  { id: 'iss', label: 'Vấn đề', badge: countIssues, tip: describeIssueCount, danger: true },
   // Tab duy nhất có thể tự ẩn: log nào không có dòng cấu hình nào thì tab biến mất thay vì hiện
   // một tab rỗng. Panel chỉ rộng 480px, mỗi tab thừa đều ăn vào chỗ của tab còn lại.
   { id: 'cfg', label: 'Cấu hình', badge: (data) => data.configs.total || null,
@@ -233,7 +233,8 @@ function renderTabBar() {
     .map((tab) => {
       const count = tab.badge ? tab.badge(getView()) : null;
       const tone = tab.danger ? ' err' : tab.tone ? ' ' + tab.tone : '';
-      const badge = count == null ? '' : '<i class="fll-bdg' + tone + '">' + formatCount(count) + '</i>';
+      const tip = tab.tip ? ' data-tip="' + escapeHtml(tab.tip(getView())) + '"' : '';
+      const badge = count == null ? '' : '<i class="fll-bdg' + tone + '"' + tip + '>' + formatCount(count) + '</i>';
       return '<button class="fll-tab' + (lensState.tab === tab.id ? ' on' : '') + '" data-tab="' + tab.id + '">' +
         tab.label + badge + '</button>';
     })
@@ -409,7 +410,7 @@ function showPill() {
   lensState.wasPanelOpen = false;
   root.innerHTML = '<style>' + PANEL_CSS + '</style>' +
     '<div class="fll-pill" data-act="open"><span style="color:var(--acc)">◆</span> Log Lens · <b>' +
-    countUnmutedErrorGroups(getView()) + '</b> nhóm lỗi · ' +
+    countIssues(getView()) + '</b> vấn đề · ' +
     getView().gaps.filter((gap) => gap.cause !== 'background').length + ' khoảng lặng' +
     (facetCount ? ' · <b style="color:var(--acc)">' + facetCount + ' bộ lọc</b>' : '') +
     versionPillNote(LENS_RANK) + '</div>';

@@ -47,9 +47,15 @@ Object.defineProperty(globalThis, 'navigator', { value: { clipboard: null }, con
 // @ts-check
 // SINH TỰ ĐỘNG bởi tools/build-stamp.js (build.sh gọi) — đừng sửa tay, không commit.
 const LENS_BUILD = {
-  "hash": "b12dd859",
-  "builtTs": 1791975282473,
+  "hash": "23175529",
+  "builtTs": 1792036351206,
   "changes": [
+    {
+      "date": "2026-10-15",
+      "items": [
+        "Số trên tab Vấn đề giờ là tổng các mục lỗi bên dưới (nhóm ERROR + lỗi Grafana trace + lỗi miniapp báo về + nhóm call BE fail); rê chuột vào số để xem tách từng phần. Trước nó chỉ đếm nhóm ERROR nên log có traceFail mà không có dòng ERROR vẫn ra 0. Mục Nhóm theo chữ ký ghi rõ số nhóm ERROR, ví dụ \"9 ERROR · 210 nhóm\"."
+      ]
+    },
     {
       "date": "2026-10-14",
       "items": [
@@ -74,14 +80,6 @@ const LENS_BUILD = {
         "Truy vết feature (đầu tab Lọc): gõ appId hoặc featureCode, xem nó đi qua bundle, container widget, container màn hình, tracker, HTTP tới đâu — và tầng nào không có dòng nào.",
         "Mục Widget RN ở Tổng quan: mỗi widget nạp mấy lần, render xong chưa, JS render bao lâu, cao bao nhiêu, lỗi tracker, lần chờ layout JS quá hạn.",
         "Log chứa lần gửi feedback trước (tester gửi lại) thì Kết luận nói ra, kèm chip \"sau lần gửi trước\" để chỉ xem phần mới."
-      ]
-    },
-    {
-      "date": "2026-09-16",
-      "items": [
-        "Khối Kết luận đứng đầu Tổng quan: điều quan sát được ở phiên gửi feedback, bấm là tới bằng chứng.",
-        "Log trải nhiều ngày thì mọi mốc giờ mang ngày, minimap có thước ngày.",
-        "RAM và bộ nhớ trống của máy, đọc từ dòng DeviceInfo."
       ]
     }
   ]
@@ -4703,6 +4701,27 @@ function countUnmutedErrorGroups(source) {
   return source.groups.filter((group) => group.level === 'ERROR' && !isGroupMuted(group)).length;
 }
 
+// Badge tab Vấn đề = tổng các số đỏ trên tiêu đề mục, từng phần một tên — trước chỉ đếm nhóm ERROR nên
+// log toàn WARNING mà có traceFail vẫn ra 0, và số đó không nằm ở tiêu đề nào bên dưới để đối chiếu.
+// Không cộng "Mọi mã lỗi" và "Call HTTP": chúng đếm lại đúng những dòng các mục này đã đếm.
+function listIssueCounts(source) {
+  return [
+    { label: 'nhóm ERROR', count: countUnmutedErrorGroups(source) },
+    { label: 'lỗi Grafana trace', count: source.traceIssues.fails.length },
+    { label: 'lỗi miniapp báo về', count: source.miniAppErrors.rows.length },
+    { label: 'nhóm call BE fail', count: source.journey.fails.length },
+  ];
+}
+
+function countIssues(source) {
+  return listIssueCounts(source).reduce((sum, part) => sum + part.count, 0);
+}
+
+function describeIssueCount(source) {
+  const parts = listIssueCounts(source).filter((part) => part.count);
+  return parts.length ? parts.map((part) => part.count + ' ' + part.label).join(' + ') : 'Không có mục lỗi nào';
+}
+
 // Các tab đọc qua đây: có bộ lọc thì là thống kê của tập đang hiện, không thì là cả file.
 function getView() {
   return lensState.view || lensState.data;
@@ -7789,7 +7808,9 @@ function renderIssuesTab() {
 
   return renderMiniAppErrorSection(data) +
     renderTraceFailSection(data) +
-    secTitle('Nhóm theo chữ ký dòng log', counts.all, counts.ERROR ? 'err' : '') +
+    // Ghi rõ số ERROR: đó là phần badge tab đếm, 210 nhóm trơn thì không đối chiếu được với badge.
+    secTitle('Nhóm theo chữ ký dòng log', counts.ERROR ? counts.ERROR + ' ERROR · ' + counts.all + ' nhóm' : counts.all,
+      counts.ERROR ? 'err' : '') +
     '<div class="fll-row" style="margin-bottom:8px">' +
     ['all', 'ERROR', 'WARNING']
       .map((key) => '<button class="fll-chip' + (tabUiState.issueLevel === key ? ' on' : '') +
@@ -9529,7 +9550,7 @@ const TAB_DEFS = [
   // Tab Chậm cũ nằm trong đây: ba mục của nó cũng là "số rút từ log" như mọi mục khác ở Tổng quan.
   { id: 'sum', label: 'Tổng quan' },
   // Tab HTTP cũ nằm trong đây: "call nào hỏng" và "lỗi gì đã nổ" là cùng một câu hỏi.
-  { id: 'iss', label: 'Vấn đề', badge: countUnmutedErrorGroups, danger: true },
+  { id: 'iss', label: 'Vấn đề', badge: countIssues, tip: describeIssueCount, danger: true },
   // Tab duy nhất có thể tự ẩn: log nào không có dòng cấu hình nào thì tab biến mất thay vì hiện
   // một tab rỗng. Panel chỉ rộng 480px, mỗi tab thừa đều ăn vào chỗ của tab còn lại.
   { id: 'cfg', label: 'Cấu hình', badge: (data) => data.configs.total || null,
@@ -9756,7 +9777,8 @@ function renderTabBar() {
     .map((tab) => {
       const count = tab.badge ? tab.badge(getView()) : null;
       const tone = tab.danger ? ' err' : tab.tone ? ' ' + tab.tone : '';
-      const badge = count == null ? '' : '<i class="fll-bdg' + tone + '">' + formatCount(count) + '</i>';
+      const tip = tab.tip ? ' data-tip="' + escapeHtml(tab.tip(getView())) + '"' : '';
+      const badge = count == null ? '' : '<i class="fll-bdg' + tone + '"' + tip + '>' + formatCount(count) + '</i>';
       return '<button class="fll-tab' + (lensState.tab === tab.id ? ' on' : '') + '" data-tab="' + tab.id + '">' +
         tab.label + badge + '</button>';
     })
@@ -9932,7 +9954,7 @@ function showPill() {
   lensState.wasPanelOpen = false;
   root.innerHTML = '<style>' + PANEL_CSS + '</style>' +
     '<div class="fll-pill" data-act="open"><span style="color:var(--acc)">◆</span> Log Lens · <b>' +
-    countUnmutedErrorGroups(getView()) + '</b> nhóm lỗi · ' +
+    countIssues(getView()) + '</b> vấn đề · ' +
     getView().gaps.filter((gap) => gap.cause !== 'background').length + ' khoảng lặng' +
     (facetCount ? ' · <b style="color:var(--acc)">' + facetCount + ' bộ lọc</b>' : '') +
     versionPillNote(LENS_RANK) + '</div>';
